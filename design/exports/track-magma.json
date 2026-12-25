@@ -2,93 +2,121 @@
   "version": 8,
   "generator": "tools/build-tracks.py",
   "id": "magma",
-  "name": "MAGMA RIFT",
-  "nameZh": "熔核裂谷",
-  "shape": "star",
+  "name": "CINDER CALDERA",
+  "nameZh": "赤焰火山",
+  "shape": "random",
   "shapeParams": {
-    "Rmid": 1740.0,
-    "A": 730.0,
-    "k": 7,
-    "phase": 0.0,
-    "swirl": 0.38
+    "seed": 13,
+    "R0": 1750.0,
+    "K": 14,
+    "ncomp": 8,
+    "amp": 0.8,
+    "decay": 0.35,
+    "calm": 0.62,
+    "lo": 700.0,
+    "hi": 2450.0
   },
-  "lapLength": 21022.2,
-  "lapEstimateSec": 88.5,
-  "samples": 701,
-  "sampleStep": 29.99,
-  "minRadius": 123.6,
-  "minSelfClearance": 612.6,
+  "lapLength": 21466.4,
+  "lapEstimateSec": 87.7,
+  "samples": 716,
+  "sampleStep": 29.98,
+  "minRadius": 125.0,
+  "minSelfClearance": 616.2,
   "halfWidth": 46.88,
   "widthPx": 33,
   "bounds": {
     "x": [
-      -2147.7,
-      2317.5
+      -2304.5,
+      1918.9
     ],
     "z": [
-      -2290.4,
-      2237.8
+      -2365.1,
+      2448.0
     ]
   },
   "elevation": {
-    "min": 90.001,
-    "max": 610.317,
-    "range": 520.316,
+    "min": 90.0051,
+    "max": 612.4838,
+    "range": 522.4787,
     "maxGrade": 0.16,
     "terms": [
       {
-        "k": 4,
-        "amp": 0.34,
-        "phase": -1.09,
-        "sharp": 2.02
-      },
-      {
         "k": 1,
-        "amp": 0.92,
-        "phase": 2.49,
-        "sharp": 3.71
+        "amp": 0.72,
+        "phase": -1.4,
+        "sharp": 1.5
       },
       {
         "k": 2,
-        "amp": 0.51,
-        "phase": -2.96,
-        "sharp": 3.4
+        "amp": 0.4,
+        "phase": 0.5,
+        "sharp": 1.7
+      },
+      {
+        "k": 4,
+        "amp": 0.1,
+        "phase": 0.3,
+        "sharp": 1.5
       }
     ]
   },
+  "generation": {
+    "kind": "random",
+    "seed": 13,
+    "symmetric": false
+  },
+  "jumpPattern": "legacy",
+  "obstaclePattern": "legacy_dividers",
   "jumpCount": 4,
-  "barrierCount": 4,
-  "arrowCount": 36,
+  "barrierCount": 0,
+  "dividerCount": 2,
+  "obstacleCount": 2,
+  "jumpStations": [
+    0.075201,
+    0.286716,
+    0.45068,
+    0.788839
+  ],
+  "arrowCount": 34,
   "arrowKinds": {
     "jump": 4,
-    "left": 6,
-    "right": 7,
-    "straight": 19
+    "left": 7,
+    "right": 6,
+    "straight": 17
+  },
+  "mechanic": {
+    "id": "thermal_vents",
+    "type": "boostPads",
+    "nameZh": "熔岩喷流",
+    "nameEn": "THERMAL VENTS",
+    "boostCount": 6,
+    "hazardCount": 0,
+    "pulseGateCount": 0,
+    "physics": null
   },
   "outputs": {
     "collision": {
       "path": "client/public/hexgl/textures/tracks/magma/collision.png",
-      "sha256": "d1a9546430a5b9ca7de0ecceb9216a3551a52c48fdffd02190c173a0d458ee49",
-      "bytes": 34078,
-      "roadPixels": 241252,
-      "ringPixels": 41142,
-      "barrierPixels": {
-        "magma-bulwark-1": 42,
-        "magma-bulwark-2": 44,
-        "magma-bulwark-3": 44,
-        "magma-bulwark-4": 44
-      },
+      "sha256": "03186b27d611c84268e27a8f746b215d1ba242502f645599346399b7731fe25e",
+      "bytes": 34635,
+      "roadPixels": 246416,
+      "ringPixels": 41988,
+      "barrierPixels": {},
       "rampPixels": {
-        "magma-jump-1": 352,
-        "magma-jump-2": 352,
-        "magma-jump-3": 352,
-        "magma-jump-4": 347
+        "magma-jump-1": 275,
+        "magma-jump-2": 274,
+        "magma-jump-3": 275,
+        "magma-jump-4": 275
+      },
+      "dividerPixels": {
+        "divider-1": 102,
+        "divider-2": 100
       }
     },
     "height": {
       "path": "client/public/hexgl/textures/tracks/magma/height.png",
-      "sha256": "9bd19f060dea983502d1f8f62816972bb1ae479a05b6aa5b143d75f5f5df8d2b",
-      "bytes": 125619
+      "sha256": "f1280dbfacfa058a6db2297d22382f5b042cf50990ee582550bc0eea0075fa8b",
+      "bytes": 117445
     }
   }
 }

@@ -4,7 +4,6 @@ import com.snowrush.common.ApiException;
 import com.snowrush.domain.RaceRecord;
 import com.snowrush.repository.RaceRecordRepository;
 import com.snowrush.repository.UserSkinRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,23 +18,27 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 单机成就星星与皮肤商店（v7.2）。
+ * 成就星星与皮肤商店（v9.1：星星维度从「赛制」迁移到「赛道 × 赛制」）。
  *
- * <p>星星模型：每个赛制按「个人最佳完赛总用时」评 0–3 星（用时 &le; 3★ 阈值得 3 星，&le; 2★ 得 2 星，
- * &le; 1★ 得 1 星，更慢不得星）。星星不单独落库，而是由 race_record 的个人最佳实时派生：成绩变快只会加星，
- * 不会扣星，也不会重复发星。已获得星星 = 各赛制星级之和；已花费星星 = user_skin.price_paid 之和；
- * 可用余额 = 已获得 - 已花费。</p>
+ * <p>星星模型：每条赛道的每个赛制（单圈冲刺 / 三圈正赛 / 极速大奖赛）各自按该赛道该赛制的
+ * 「个人最佳完赛总用时」评 0–3 星（用时 ≤ 3★ 阈值 3 星，≤ 2★ 2 星，≤ 1★ 1 星，更慢 0 星）。
+ * 每条赛道 3 赛制 × 3 星 = 9 星，五条赛道总产出 45 星。星星不单独落库，由 race_record 按
+ * (track, mode) 的个人最佳实时派生：成绩变快只加星，不扣星，不重复发星；已花费 = user_skin.price_paid
+ * 之和；可用余额 = 已获得 - 已花费。</p>
  *
- * <p>产出与定价随地图数量动态缩放：当前每张地图 3 个赛制 × 3 星 = 9 星，总产出 = 9 × 地图数。
- * 皮肤基准价（feisar 免费；overtone 1、xstarfighter 2、fighter 2、ship03 3，合计 8）以「每张地图」为单位，
- * 实际价格 = 基准价 × 地图数，因此全部皮肤总价恒为总产出的 8/9，始终留出 1 星/地图 的余量给后续新增皮肤。</p>
+ * <p>阈值标定：沿用 v7.2 对 aurora（单圈估算 95.3 s）实测标定的比例——单圈 3★≈0.955×、2★≈1.049×、
+ * 1★≈1.207× 单圈估算；三圈 3★≈0.944×、2★≈1.042×、1★≈1.207×（3×单圈估算）；专业三圈 3★≈0.927×、
+ * 2★≈1.025×、1★≈1.175×。aurora 保留 v7.2 原始阈值不变，其余四条按各自 lapEstimateSec 取整到秒。</p>
+ *
+ * <p>飞艇定价（v9.1）：五条赛道总产出 45 星，收费飞艇价格逐艘严格递增且留 1 星余量：
+ * feisar 0（免费）/ overtone 4 / xstarfighter 8 / fighter 13 / ship03 19，合计 44 星。</p>
  */
 @Service
 public class AchievementService {
 
     /**
-     * 单赛制三星阈值（单位毫秒）：totalMs &le; threeStarMs → 3 星，&le; twoStarMs → 2 星，&le; oneStarMs → 1 星，否则 0 星。
-     * 阈值必须满足 threeStarMs &lt; twoStarMs &lt; oneStarMs。
+     * 单赛道单赛制三星阈值（单位毫秒）：totalMs ≤ threeStarMs → 3 星，≤ twoStarMs → 2 星，
+     * ≤ oneStarMs → 1 星，否则 0 星。阈值必须满足 threeStarMs &lt; twoStarMs &lt; oneStarMs。
      */
     public record StarRule(long oneStarMs, long twoStarMs, long threeStarMs) {
         public StarRule {
@@ -52,100 +55,131 @@ public class AchievementService {
         }
     }
 
-    /** 皮肤定义：id 与飞船目录一致；basePrice 为「每张地图」的基准价，0 表示免费。 */
-    public record SkinDef(String id, String name, int basePrice) {}
+    /** 皮肤定义：id 与飞船目录一致；price 为固定所需星星数（0 = 免费原厂艇）。 */
+    public record SkinDef(String id, String name, int price) {}
 
     /**
-     * 三星阈值标定（依据 v7.2 Aurora Vertigo 总长 32106.8 world units 与自动驾驶实测）：
-     *  - 全程 600 km/h 无碰撞理论单圈 ≈ 89.2 s；
-     *  - 自动驾驶（无漂移，仅吃氮气带）实测：新秀单圈 91.1–92.9 s、三圈 267.2–269.2 s；
-     *    专业单圈 90.0 / 86.3 / 86.2 s、三圈 262.6 s（专业调校转向更锐，线上更贴）。
-     * 3★ 锚定在「自动驾驶水平」：熟练玩家用漂移松手 +100 km/h 的加速即可超过；
-     * 2★ 比 3★ 宽松约 9–11%；1★ 是「稳住节奏完赛」（平均 ≈ 460–500 km/h）。
+     * 星级阈值表：赛道 id → 赛制 → 阈值。顺序即展示顺序（aurora, magma, neon, cryo, solar）。
+     * 必须与 desktop/offline-store.cjs 的 STAR_RULES 逐项一致（tests 校验）。
      */
-    public static final Map<String, StarRule> STAR_RULES = buildStarRules();
+    public static final Map<String, Map<String, StarRule>> STAR_RULES = buildStarRules();
 
+    /** 飞艇价格（★）：0 / 4 / 8 / 13 / 19，逐艘严格递增，合计 44 ≤ 45 总产出。 */
     public static final Map<String, SkinDef> SKINS = buildSkins();
 
     /** 免费原厂艇：默认拥有，不可兑换。 */
     public static final String FREE_SKIN = "feisar";
 
-    /** 每个赛制最多 3 星。 */
+    /** 每个（赛道, 赛制）最多 3 星。 */
     public static final int STARS_PER_MODE = 3;
 
-    private static Map<String, StarRule> buildStarRules() {
-        Map<String, StarRule> map = new LinkedHashMap<>();
+    private static Map<String, Map<String, StarRule>> buildStarRules() {
+        Map<String, Map<String, StarRule>> tracks = new LinkedHashMap<>();
         // 参数顺序：1★ 阈值, 2★ 阈值, 3★ 阈值（毫秒）
-        map.put("sprint", new StarRule(115_000L, 100_000L, 91_000L));
-        map.put("circuit", new StarRule(345_000L, 298_000L, 270_000L));
-        map.put("grandprix", new StarRule(336_000L, 293_000L, 265_000L));
-        return Collections.unmodifiableMap(map);
+        tracks.put("aurora", modeRules(
+                new StarRule(115_000L, 100_000L, 91_000L),
+                new StarRule(345_000L, 298_000L, 270_000L),
+                new StarRule(336_000L, 293_000L, 265_000L)));
+        tracks.put("magma", modeRules(
+                new StarRule(105_000L, 91_000L, 83_000L),
+                new StarRule(317_000L, 274_000L, 248_000L),
+                new StarRule(309_000L, 269_000L, 243_000L)));
+        tracks.put("neon", modeRules(
+                new StarRule(132_000L, 115_000L, 104_000L),
+                new StarRule(397_000L, 343_000L, 310_000L),
+                new StarRule(387_000L, 337_000L, 305_000L)));
+        tracks.put("cryo", modeRules(
+                new StarRule(113_000L, 99_000L, 90_000L),
+                new StarRule(341_000L, 295_000L, 267_000L),
+                new StarRule(332_000L, 290_000L, 262_000L)));
+        tracks.put("solar", modeRules(
+                new StarRule(102_000L, 89_000L, 81_000L),
+                new StarRule(308_000L, 266_000L, 241_000L),
+                new StarRule(300_000L, 262_000L, 237_000L)));
+        // 与 TrackCatalog 的赛道顺序/集合保持一致
+        if (!tracks.keySet().equals(new LinkedHashSet<>(TrackCatalog.IDS))) {
+            throw new IllegalStateException("STAR_RULES 赛道集合必须与 TrackCatalog.IDS 一致");
+        }
+        return Collections.unmodifiableMap(tracks);
+    }
+
+    private static Map<String, StarRule> modeRules(StarRule sprint, StarRule circuit, StarRule grandprix) {
+        if (!GameService.MODES.keySet().equals(Set.of("sprint", "circuit", "grandprix"))) {
+            throw new IllegalStateException("GameService.MODES 与星级规则不一致");
+        }
+        Map<String, StarRule> modes = new LinkedHashMap<>();
+        modes.put("sprint", sprint);
+        modes.put("circuit", circuit);
+        modes.put("grandprix", grandprix);
+        return Collections.unmodifiableMap(modes);
     }
 
     private static Map<String, SkinDef> buildSkins() {
         Map<String, SkinDef> map = new LinkedHashMap<>();
-        // 顺序与 client/src/ship-catalog.js 的 SHIPS 保持一致
+        // 顺序与 client/src/ship-catalog.js 的 SHIPS 保持一致；价格逐艘严格递增，合计 44 / 45
         map.put("feisar", new SkinDef("feisar", "Feisar", 0));
-        map.put("overtone", new SkinDef("overtone", "Overtone", 1));
-        map.put("xstarfighter", new SkinDef("xstarfighter", "X-Star", 2));
-        map.put("fighter", new SkinDef("fighter", "Fighter", 2));
-        map.put("ship03", new SkinDef("ship03", "Ship 03", 3));
+        map.put("overtone", new SkinDef("overtone", "Overtone", 4));
+        map.put("xstarfighter", new SkinDef("xstarfighter", "X-Star", 8));
+        map.put("fighter", new SkinDef("fighter", "Fighter", 13));
+        map.put("ship03", new SkinDef("ship03", "Ship 03", 19));
         return Collections.unmodifiableMap(map);
     }
 
-    /** 单赛制进度：当前星级、个人最佳（可能为 null）与三档阈值。 */
-    public record ModeProgress(String mode, String label, int stars, Long bestTotalMs,
+    /** 单（赛道, 赛制）进度：当前星级、个人最佳（可能为 null）与三档阈值。 */
+    public record ModeProgress(String track, String mode, String label, int stars, Long bestTotalMs,
                                long oneStarMs, long twoStarMs, long threeStarMs) {}
 
-    /** 皮肤状态：price 为当前地图数下的实际价格，owned 对免费皮肤恒为 true。 */
+    /** 单赛道进度：3 个赛制、本赛道已获星星 / 满星（9）。 */
+    public record TrackProgress(String track, String name, String nameZh, int maxStars, int earnedStars,
+                                List<ModeProgress> modes) {}
+
+    /** 皮肤状态：price 为所需星星数，owned 对免费皮肤恒为 true。 */
     public record SkinState(String id, String name, int price, boolean free, boolean owned) {}
 
     /** 完整进度快照：/api/achievements、/api/shop 与 /api/scores 共用同一结构。 */
     public record Progress(int trackCount, int maxStarsPerTrack, int totalStars,
                            int earnedStars, int spentStars, int balanceStars,
-                           List<ModeProgress> modes, List<SkinState> skins) {}
+                           List<TrackProgress> tracks, List<ModeProgress> modes, List<SkinState> skins) {}
 
     public record UnlockResult(String skinId, String name, int price, Progress progress) {}
 
     private final RaceRecordRepository records;
     private final UserSkinRepository skins;
-    private final int trackCount;
 
-    public AchievementService(RaceRecordRepository records, UserSkinRepository skins,
-                              @Value("${snowrush.achievements.track-count:1}") int trackCount) {
+    public AchievementService(RaceRecordRepository records, UserSkinRepository skins) {
         this.records = records;
         this.skins = skins;
-        // 至少 1 张地图；新增地图时只需修改配置/环境变量 TRACK_COUNT（以及 race_record 增加赛道维度）。
-        this.trackCount = Math.max(1, trackCount);
     }
 
     public int trackCount() {
-        return trackCount;
+        return STAR_RULES.size();
     }
 
-    /** 每张地图可产出的星星总数：赛制数 × 3。 */
+    /** 每条赛道可产出的星星总数：3 赛制 × 3 星 = 9。 */
     public int maxStarsPerTrack() {
         return GameService.MODES.size() * STARS_PER_MODE;
     }
 
-    /** 星星总产出 = 每图产出 × 地图数（当前 1 张图 → 9 星；上线 4 张新图后 5 张 → 45 星）。 */
+    /** 星星总产出 = 每赛道产出 × 赛道数（5 × 9 = 45）。 */
     public int totalStars() {
-        return trackCount * maxStarsPerTrack();
+        return trackCount() * maxStarsPerTrack();
     }
 
-    /** 某场完赛用时对应的星级（0–3）。 */
-    public int starsFor(String mode, long totalMs) {
-        StarRule rule = STAR_RULES.get(mode);
+    /** 某赛道某场完赛用时对应的星级（0–3）。 */
+    public int starsFor(String track, String mode, long totalMs) {
+        String tid = TrackCatalog.resolve(track);
+        Map<String, StarRule> byMode = STAR_RULES.get(tid);
+        StarRule rule = byMode == null ? null : byMode.get(mode);
         if (rule == null) {
             throw ApiException.badRequest("非法竞速赛制: " + mode);
         }
         return rule.starsFor(totalMs);
     }
 
-    /** 皮肤当前实际价格 = 基准价 × 地图数；免费皮肤为 0。 */
+    /** 皮肤当前价格（固定星数）；未知皮肤返回 0。 */
     public int priceOf(String skinId) {
         SkinDef def = SKINS.get(skinId);
-        return def == null ? 0 : def.basePrice() * trackCount;
+        return def == null ? 0 : def.price();
     }
 
     /** 汇总用户成就与商店状态（只读；不修改任何数据）。 */
@@ -158,27 +192,41 @@ public class AchievementService {
             spent += grant.pricePaid();
         }
 
-        List<ModeProgress> modes = new ArrayList<>();
+        List<TrackProgress> tracks = new ArrayList<>();
+        List<ModeProgress> flatModes = new ArrayList<>();
         int earned = 0;
-        for (Map.Entry<String, StarRule> entry : STAR_RULES.entrySet()) {
-            String mode = entry.getKey();
-            StarRule rule = entry.getValue();
-            RaceRecord best = records.findBestByUser(userId, mode);
-            Long bestTotal = best == null ? null : best.getTotalMs();
-            int stars = bestTotal == null ? 0 : rule.starsFor(bestTotal);
-            earned += stars;
-            modes.add(new ModeProgress(mode, modeLabel(mode), stars, bestTotal,
-                    rule.oneStarMs(), rule.twoStarMs(), rule.threeStarMs()));
+        for (TrackCatalog.TrackDef def : TrackCatalog.TRACKS.values()) {
+            String track = def.id();
+            Map<String, StarRule> byMode = STAR_RULES.get(track);
+            List<ModeProgress> modeList = new ArrayList<>();
+            int trackEarned = 0;
+            for (Map.Entry<String, StarRule> entry : byMode.entrySet()) {
+                String mode = entry.getKey();
+                StarRule rule = entry.getValue();
+                RaceRecord best = records.findBestByUser(userId, track, mode);
+                Long bestTotal = best == null ? null : best.getTotalMs();
+                int stars = bestTotal == null ? 0 : rule.starsFor(bestTotal);
+                trackEarned += stars;
+                ModeProgress mp = new ModeProgress(track, mode, modeLabel(mode), stars, bestTotal,
+                        rule.oneStarMs(), rule.twoStarMs(), rule.threeStarMs());
+                modeList.add(mp);
+                flatModes.add(mp);
+            }
+            earned += trackEarned;
+            tracks.add(new TrackProgress(track, def.name(), def.nameZh(), maxStarsPerTrack(), trackEarned,
+                    Collections.unmodifiableList(modeList)));
         }
 
         List<SkinState> state = new ArrayList<>();
         for (SkinDef def : SKINS.values()) {
-            boolean free = def.basePrice() == 0;
-            state.add(new SkinState(def.id(), def.name(), priceOf(def.id()), free, free || ownedIds.contains(def.id())));
+            boolean free = def.price() == 0;
+            state.add(new SkinState(def.id(), def.name(), def.price(), free, free || ownedIds.contains(def.id())));
         }
 
         int balance = Math.max(0, earned - spent);
-        return new Progress(trackCount, maxStarsPerTrack(), totalStars(), earned, spent, balance, modes, state);
+        return new Progress(trackCount(), maxStarsPerTrack(), totalStars(), earned, spent, balance,
+                Collections.unmodifiableList(tracks), Collections.unmodifiableList(flatModes),
+                Collections.unmodifiableList(state));
     }
 
     /**
@@ -192,7 +240,7 @@ public class AchievementService {
         if (def == null) {
             throw ApiException.notFound("未知皮肤: " + skinId);
         }
-        if (def.basePrice() == 0) {
+        if (def.price() == 0) {
             throw ApiException.badRequest("该皮肤免费，无需兑换");
         }
         Progress before = progress(userId);

@@ -344,9 +344,11 @@ class ArenaApp {
       const legacy = await fetch('../hexgl/data/arena-track.json', { cache: 'no-store' });
       if (!legacy.ok) throw new Error(`HTTP ${legacy.status}`);
       const t = await legacy.json();
-      t.id = t.id || 'aurora';
+      t.id = t.id || t.trackId || 'aurora';
       list = [t];
     }
+    // Older payloads only carry `trackId`; the minimap / grid / room sync all key on `id`.
+    for (const t of list) if (t && !t.id) t.id = t.trackId;
     this.tracks = list;
     this.tracksById = {};
     for (const t of list) if (t && t.id) this.tracksById[t.id] = t;
@@ -354,8 +356,14 @@ class ArenaApp {
 
   _trackName(id = this.track?.id) {
     const t = this.tracksById[id] || (this.track?.id === id ? this.track : null);
-    if (!t) return 'AURORA VEIL';
+    if (!t) return 'AURORA SECTOR';
     return `${t.name || t.id}${t.nameZh ? ' · ' + t.nameZh : ''}`;
+  }
+
+  _mechanicLabel(t = this.track) {
+    const m = t && t.mechanics;
+    if (!m || !m.nameZh) return '';
+    return `${m.nameZh}${m.nameEn ? ' · ' + m.nameEn : ''}`;
   }
 
   _count(value, fallback) {
@@ -389,11 +397,31 @@ class ArenaApp {
     const km = (Number(t.lapLength) || 0) / 1000;
     const sec = Math.round(Number(t.lapEstimateSec) || 0);
     const jumpN = this._count(t.jumps, 4), arrowN = this._count(t.arrows, 0);
-    set('trackStats', `全长 ${km.toFixed(1)} km · 单圈约 ${Math.floor(sec / 60)} 分 ${String(sec % 60).padStart(2, '0')} 秒 · ${jumpN} 处飞跃 · ${arrowN} 方向箭头`);
+    const mech = this._mechanicLabel(t);
+    const patternTag = t.jumpPattern === 'legacy' ? (t.obstaclePattern === 'legacy_dividers' ? ' · 原版飞跃+分流岛' : ' · 原版飞跃') : '';
+    set('trackStats', `全长 ${km.toFixed(1)} km · 单圈约 ${Math.floor(sec / 60)} 分 ${String(sec % 60).padStart(2, '0')} 秒 · ${jumpN} 处飞跃${arrowN > 0 ? ` · ${arrowN} 方向箭头` : ''}${patternTag}${mech ? ` · 机制 ${mech}` : ''}`);
     const tag = this.el.lobbyTrackTag;
     if (tag) tag.textContent = `${t.name || t.id}${t.nameZh ? ' · ' + t.nameZh : ''}`;
     const card = this.el.playCard;
     if (card) card.style.setProperty('--track-accent', t.accent || '#5ce8ff');
+    const mechTag = this.el.lobbyMechanicTag;
+    if (mechTag) {
+      mechTag.textContent = mech || '标准竞速';
+      mechTag.hidden = !mech;
+    }
+    // Hero-map legend only advertises features the selected circuit really has.
+    const legend = {
+      legendGate: this._count(t.barriers, 0),
+      legendDivider: this._count(t.dividers, 0),
+      legendBoost: this._count(t.boosts, 0),
+      legendHazard: this._count(t.hazards, 0),
+      legendPulse: this._count(t.pulseGates, 0),
+    };
+    for (const [id, n] of Object.entries(legend)) {
+      if (this.el[id]) this.el[id].hidden = !(n > 0);
+    }
+    const legendHost = document.querySelector('.hero-map-legend');
+    if (legendHost) legendHost.style.setProperty('--track-accent', t.accent || '#5ce8ff');
   }
 
   _renderTrackGrid() {
@@ -411,12 +439,14 @@ class ArenaApp {
       btn.style.setProperty('--track-accent', t.accent || '#5ce8ff');
       btn.style.setProperty('--track-accent-2', (t.accents && t.accents[1]) || t.accent || '#7b6cff');
       const sec = Math.round(Number(t.lapEstimateSec) || 0);
-      btn.innerHTML = '<span class="track-card-no"></span><b class="track-card-name"></b><span class="track-card-zh"></span><small class="track-card-sub"></small><span class="track-card-meta"></span>';
+      btn.innerHTML = '<span class="track-card-no"></span><b class="track-card-name"></b><span class="track-card-zh"></span><small class="track-card-sub"></small><span class="track-card-mech"></span><span class="track-card-meta"></span>';
       btn.querySelector('.track-card-no').textContent = `TRACK 0${t.order || 1} · ${String(t.style || 'future').toUpperCase()}`;
       btn.querySelector('.track-card-name').textContent = t.name || t.id;
       btn.querySelector('.track-card-zh').textContent = t.nameZh || '';
       btn.querySelector('.track-card-sub').textContent = t.subtitle || '';
-      btn.querySelector('.track-card-meta').textContent = `${((Number(t.lapLength) || 0) / 1000).toFixed(1)} km · 约 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} · 飞跃 ${this._count(t.jumps, 4)} · 箭头 ${this._count(t.arrows, 0)}`;
+      btn.querySelector('.track-card-mech').textContent = this._mechanicLabel(t);
+      const arrowN = this._count(t.arrows, 0), pat = t.jumpPattern === 'legacy' ? ' · 原版模式' : '';
+      btn.querySelector('.track-card-meta').textContent = `${((Number(t.lapLength) || 0) / 1000).toFixed(1)} km · 约 ${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')} · 飞跃 ${this._count(t.jumps, 4)}${arrowN > 0 ? ` · 箭头 ${arrowN}` : ''}${pat}`;
       btn.addEventListener('click', () => {
         if (this.phase !== 'home') return;
         this._selectTrack(t.id);

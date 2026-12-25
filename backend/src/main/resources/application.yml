@@ -55,9 +55,10 @@ snowrush:
     # 对外通告的网关地址（手机页面拼接 wss URL 用）；留空则运行时按请求 Host 推断
     public-host: ${GATEWAY_PUBLIC_HOST:}
   achievements:
-    # 成就星星总产出 = 地图数 × 3 赛制 × 3 星；皮肤价格 = 基准价 × 地图数。
-    # 后续上线 4 张新地图时改为 TRACK_COUNT=5（总产出 45 星），无需改代码。
-    track-count: ${TRACK_COUNT:1}
+    # v9.1：成就星星按「赛道 × 赛制」评星（每条赛道 3 赛制 × 3 星 = 9 星），
+    # 五条赛道总产出 45 星；飞艇价格为固定星数（0 / 4 / 8 / 13 / 19，合计 44）。
+    # 该配置项仅为兼容旧环境变量保留，实际赛道数由 TrackCatalog / STAR_RULES 决定（恒为 5）。
+    track-count: ${TRACK_COUNT:5}
   arena:
     # v7 手机同场联机：候场统一倒计时、断线宽限、单局最长时长（内存房间，重启清空）
     countdown-ms: ${ARENA_COUNTDOWN_MS:6500}

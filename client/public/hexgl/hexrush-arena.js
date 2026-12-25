@@ -26,6 +26,10 @@
   // dressing below is skipped so nothing from the old circuit bleeds through.
   function activePack() {
     var p = window.HEXRUSH_ACTIVE_TRACK;
+    // v9 circuit 01 is the original v7 AURORA VERTIGO: it must run the legacy
+    // pipeline (its own maps, jumps, dividers, sky and runway), so the pack
+    // layer stays inactive even though the pack metadata (name/theme) is loaded.
+    if (p && p.legacy && p.legacy.runtime === 'legacy-v7-pipeline') return null;
     return (p && p.theme && p.route) ? p : null;
   }
 
@@ -813,6 +817,14 @@
       state.trackPack = bkcore.hexgl.hexrushTrackPack.buildWorld({
         scene: scene, ctx: ctx, heightData: heightData, maps: maps, DATA: DATA
       });
+      // v9 track-specific physics (e.g. cryo's overcharged drift gauge) is applied
+      // as soon as the world exists, so it holds even before the first frame runs.
+      var trackPhys = state.trackPack && state.trackPack.mechanics && state.trackPack.mechanics.physics;
+      var trackShip = ctx.components && ctx.components.shipControls;
+      if (trackPhys && trackShip) {
+        if (trackPhys.driftChargeRate != null) trackShip.driftChargeRate = trackPhys.driftChargeRate;
+        if (trackPhys.driftMinCharge != null) trackShip.driftMinCharge = trackPhys.driftMinCharge;
+      }
     }
     // v5 MAGLEAP: raised flight ramps, landing pads and holo billboards.
     // The former v3/v4 narrow bridge decks and needle rings are not built at all.
@@ -929,7 +941,11 @@
         g.needle.scale.set(sc, sc, sc);
       }
     }
+    // v9 signature mechanics: vents / sand pits / pulse gates / drift overcharge.
     if (state.trackPack && bkcore.hexgl.hexrushTrackPack) {
+      if (bkcore.hexgl.hexrushTrackPack.updateMechanics) {
+        bkcore.hexgl.hexrushTrackPack.updateMechanics(state.trackPack, shipControls, dt);
+      }
       bkcore.hexgl.hexrushTrackPack.updateWorld(state.trackPack, time, dt);
     }
     if (state.arch && bkcore.hexgl.hexrushArchitecture) {

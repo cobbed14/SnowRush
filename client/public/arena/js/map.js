@@ -34,6 +34,22 @@ export function buildTrackLayout(track, width, height, padding = 16) {
   return { width, height, minX, maxX, minZ, maxZ, spanX, spanZ, scale, offsetX, offsetY, project, path };
 }
 
+/**
+ * Road-aligned ground patch (boost pad / sand pit) → canvas polygon.
+ * `minLen` / `minWidth` are minimum sizes in *canvas pixels*; they are converted
+ * back to world units before projecting, otherwise the patch would be scaled a
+ * second time by `layout.scale` and shrink to a couple of pixels.
+ */
+export function patchQuad(layout, o, minLen = 4, minWidth = 2.4) {
+  const scale = layout.scale > 0 ? layout.scale : 1;
+  const hl = Math.max(minLen / scale, Number(o.length) || 0) / 2;
+  const hw = Math.max(minWidth / scale, (Number(o.halfWidth) || 0) * 2) / 2;
+  const tx = Number(o.tx) || 0, tz = Number(o.tz) || 1;
+  const rx = Number(o.rx) || -tz, rz = Number(o.rz) || tx;
+  const corners = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]];
+  return corners.map(([a, b]) => layout.project(Number(o.x) + tx * a + rx * b, Number(o.z) + tz * a + rz * b));
+}
+
 export function mapStatusLabel(player) {
   if (!player) return '';
   if (player.status === 'finished') return '完赛';
@@ -107,16 +123,110 @@ export class TrackMap {
     const t = this.track || {};
     const primary = css(t.accent || (Array.isArray(t.accents) ? t.accents[0] : '#5ce8ff'));
     const accents = Array.isArray(t.accents) ? t.accents.map(css) : [];
+    const road = Array.isArray(t.road) ? t.road.map(css) : [];
+    const sky = Array.isArray(t.sky) ? t.sky.map(css) : [];
     return {
       primary,
       secondary: accents[1] || '#a9a1ff',
       third: accents[2] || '#58c9ff',
+      road: road[0] || '#0b3d58',
+      roadEdge: road[1] || road[0] || '#0b3d58',
+      sky: sky[0] || '#030a18',
     };
+  }
+
+  /** Hex string for a numeric 0xRRGGBB colour used by pack data (gates, checkpoints). */
+  _hex(value, fallback) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return fallback;
+    return '#' + (n & 0xffffff).toString(16).padStart(6, '0');
+  }
+
+  /** Oriented ground quad {x,z,tx,tz,rx,rz,length,halfWidth} → canvas polygon. */
+  _quad(layout, o, minLen = 4, minWidth = 2.4) {
+    return patchQuad(layout, o, minLen, minWidth);
+  }
+
+  _poly(ctx, pts) {
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+    ctx.closePath();
   }
 
   _drawFeatures(layout, hero) {
     const { ctx, track } = this;
     if (!layout) return;
+    const pal = this._palette();
+    const px = (world) => Math.max(1, Number(world) * layout.scale);
+    // Split islands (legacy aurora): capsule running from the lane to the shoulder.
+    const dividers = Array.isArray(track.dividers) ? track.dividers : [];
+    for (const d of dividers) {
+      if (!Number.isFinite(Number(d.x)) || !Number.isFinite(Number(d.z))) continue;
+      const side = Number(d.side) || 1;
+      const rx = Number(d.rx) || 1, rz = Number(d.rz) || 0;
+      const inner = Number(d.inner) || 0, outer = Number(d.outer) || inner + 20;
+      const [x1, y1] = layout.project(Number(d.x) + rx * side * inner, Number(d.z) + rz * side * inner);
+      const [x2, y2] = layout.project(Number(d.x) + rx * side * outer, Number(d.z) + rz * side * outer);
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(8,20,32,0.95)';
+      ctx.lineWidth = px((Number(d.radius) || 8) * 2) + (hero ? 3 : 2);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.strokeStyle = '#ffb84d';
+      ctx.lineWidth = px((Number(d.radius) || 8) * 2);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.restore();
+    }
+    // Thermal vents / boost pads: hot strips aligned with the racing line.
+    const boosts = Array.isArray(track.boosts) ? track.boosts : [];
+    for (const b of boosts) {
+      if (!Number.isFinite(Number(b.x)) || !Number.isFinite(Number(b.z))) continue;
+      const pts = this._quad(layout, b, hero ? 8 : 6, hero ? 4.2 : 3.2);
+      ctx.save();
+      ctx.shadowColor = rgba('#ff5a1f', 0.9); ctx.shadowBlur = hero ? 9 : 5;
+      ctx.fillStyle = '#fff3c4';
+      this._poly(ctx, pts); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(40,8,0,0.95)'; ctx.lineWidth = hero ? 1.3 : 1.0;
+      this._poly(ctx, pts); ctx.stroke();
+      ctx.restore();
+    }
+    // Quicksand pits: dark swallowed patches with a warning rim.
+    const hazards = Array.isArray(track.hazards) ? track.hazards : [];
+    for (const h of hazards) {
+      if (!Number.isFinite(Number(h.x)) || !Number.isFinite(Number(h.z))) continue;
+      const pts = this._quad(layout, { ...h, length: (Number(h.length) || 0) + 8, halfWidth: (Number(h.halfWidth) || 0) + 7 }, hero ? 8 : 6, hero ? 4.4 : 3.2);
+      ctx.save();
+      ctx.fillStyle = 'rgba(46,26,8,0.92)';
+      this._poly(ctx, pts); ctx.fill();
+      ctx.strokeStyle = '#ff6b3d'; ctx.lineWidth = hero ? 1.5 : 1.1;
+      ctx.setLineDash(hero ? [3, 2.5] : [2, 2]);
+      this._poly(ctx, pts); ctx.stroke();
+      ctx.restore();
+    }
+    // Pulse gates: a ring line across the full road width at each firing checkpoint.
+    const gates = Array.isArray(track.pulseGates) ? track.pulseGates : [];
+    if (gates.length) {
+      const byId = {};
+      for (const cp of track.checkpoints || []) byId[cp.id] = cp;
+      for (const g of gates) {
+        if (!Number.isFinite(Number(g.x)) || !Number.isFinite(Number(g.z))) continue;
+        const cp = byId[g.gateId] || null;
+        const tx = Number(g.tx ?? cp?.tx) || 0, tz = Number(g.tz ?? cp?.tz) || 1;
+        const rx = Number(g.rx ?? cp?.rx) || -tz, rz = Number(g.rz ?? cp?.rz) || tx;
+        const half = Number(cp?.archHalfWidth) || Number(track.halfWidth) || 46;
+        const [x1, y1] = layout.project(Number(g.x) - rx * half, Number(g.z) - rz * half);
+        const [x2, y2] = layout.project(Number(g.x) + rx * half, Number(g.z) + rz * half);
+        const color = this._hex(g.color, pal.primary);
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.shadowColor = rgba(color, 0.9); ctx.shadowBlur = hero ? 9 : 5;
+        ctx.strokeStyle = color;
+        ctx.lineWidth = hero ? 2.6 : 1.9;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        ctx.restore();
+      }
+    }
     // Direction arrows: tiny chevrons along the racing line (v8 packs).
     const arrows = Array.isArray(track.arrows) ? track.arrows : [];
     if (arrows.length) {
@@ -140,20 +250,53 @@ export class TrackMap {
       }
       ctx.restore();
     }
-    // Flyable jump kickers: gold triangles.
+    // Flyable jump kickers: gold wedge foot→lip plus the dashed flight path to the landing point.
+    const ramps = Array.isArray(track.jumpRamps) ? track.jumpRamps : [];
     const jumps = Array.isArray(track.jumps) ? track.jumps : [];
-    for (const j of jumps) {
-      if (!Number.isFinite(Number(j.x)) || !Number.isFinite(Number(j.z))) continue;
-      const [x, y] = layout.project(j.x, j.z);
-      const r = hero ? 5.4 : 3.1;
-      ctx.save();
-      ctx.fillStyle = '#ffd36b';
-      ctx.strokeStyle = 'rgba(60,36,0,0.9)';
-      ctx.lineWidth = hero ? 1.2 : 0.8;
-      ctx.beginPath();
-      ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.92, y + r * 0.72); ctx.lineTo(x - r * 0.92, y + r * 0.72);
-      ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.restore();
+    if (ramps.length) {
+      for (const r of ramps) {
+        const foot = r.foot, lip = r.lip, target = r.target;
+        if (!foot || !lip || !Number.isFinite(Number(foot.x)) || !Number.isFinite(Number(lip.x))) continue;
+        const dx = Number(lip.x) - Number(foot.x), dz = Number(lip.z) - Number(foot.z);
+        const len = Math.hypot(dx, dz) || 1;
+        const ux = dx / len, uz = dz / len;
+        const hw = Math.max(hero ? 3.2 : 2.2, (Number(r.halfWidth) || 16) * layout.scale);
+        const [fx, fy] = layout.project(foot.x, foot.z);
+        const [lx, ly] = layout.project(lip.x, lip.z);
+        ctx.save();
+        ctx.fillStyle = '#ffd36b';
+        ctx.strokeStyle = 'rgba(60,36,0,0.9)';
+        ctx.lineWidth = hero ? 1.2 : 0.8;
+        ctx.beginPath();
+        ctx.moveTo(fx - uz * hw, fy + ux * hw);
+        ctx.lineTo(lx, ly);
+        ctx.lineTo(fx + uz * hw, fy - ux * hw);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (target && Number.isFinite(Number(target.x)) && Number.isFinite(Number(target.z))) {
+          const [tx, ty] = layout.project(target.x, target.z);
+          ctx.strokeStyle = 'rgba(255,211,107,0.72)';
+          ctx.lineWidth = hero ? 1.3 : 0.9;
+          ctx.setLineDash(hero ? [3, 3] : [2, 2.4]);
+          ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(tx, ty); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(tx, ty, hero ? 2.1 : 1.4, 0, Math.PI * 2); ctx.stroke();
+        }
+        ctx.restore();
+      }
+    } else {
+      for (const j of jumps) {
+        if (!Number.isFinite(Number(j.x)) || !Number.isFinite(Number(j.z))) continue;
+        const [x, y] = layout.project(j.x, j.z);
+        const r = hero ? 5.4 : 3.1;
+        ctx.save();
+        ctx.fillStyle = '#ffd36b';
+        ctx.strokeStyle = 'rgba(60,36,0,0.9)';
+        ctx.lineWidth = hero ? 1.2 : 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.92, y + r * 0.72); ctx.lineTo(x - r * 0.92, y + r * 0.72);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
     }
     // Energy bulwarks that must be cleared by air: hazard-red bars.
     const barriers = Array.isArray(track.barriers) ? track.barriers : [];
@@ -178,6 +321,12 @@ export class TrackMap {
     const hero = this.options.hero;
     const pal = this._palette();
     if (hero) {
+      // The circuit's own sky colour washes the hero panel so each map reads as itself.
+      const wash = ctx.createLinearGradient(0, 0, 0, layout.height);
+      wash.addColorStop(0, rgba(pal.sky, 0.55));
+      wash.addColorStop(1, rgba(pal.road, 0.28));
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, layout.width, layout.height);
       const glow = ctx.createRadialGradient(layout.width * 0.55, layout.height * 0.42, 4, layout.width * 0.55, layout.height * 0.42, layout.width * 0.65);
       glow.addColorStop(0, rgba(pal.primary, 0.20));
       glow.addColorStop(0.58, rgba(pal.primary, 0.08));
@@ -187,9 +336,9 @@ export class TrackMap {
     }
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    // Wide soft shoulder.
+    // Wide soft shoulder in the pack's own asphalt colour.
     this._routePath(ctx, layout);
-    ctx.strokeStyle = 'rgba(11,61,88,0.42)';
+    ctx.strokeStyle = rgba(pal.road, 0.66);
     ctx.lineWidth = hero ? 19 : 12;
     ctx.shadowColor = rgba(pal.primary, 0.38);
     ctx.shadowBlur = hero ? 18 : 9;

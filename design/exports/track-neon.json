@@ -2,106 +2,143 @@
   "version": 8,
   "generator": "tools/build-tracks.py",
   "id": "neon",
-  "name": "NEON DISTRICT",
-  "nameZh": "霓虹街区",
+  "name": "NEON METROPOLIS",
+  "nameZh": "霓虹都会",
   "shape": "grid",
   "shapeParams": {
-    "half": 1440.0,
-    "dz": 290.0,
+    "half": 1480.0,
+    "dz": 300.0,
     "passes": 8,
-    "swirl": -0.3,
     "bumps": [
       [
-        0,
-        -480.0,
+        1,
+        340.0,
         220.0,
-        120.0
+        130.0
       ],
       [
         3,
-        260.0,
-        220.0,
-        120.0
-      ],
-      [
-        5,
         -200.0,
         220.0,
-        120.0
+        130.0
+      ],
+      [
+        4,
+        -520.0,
+        220.0,
+        130.0
+      ],
+      [
+        6,
+        300.0,
+        220.0,
+        130.0
       ]
     ]
   },
-  "lapLength": 22730.0,
-  "lapEstimateSec": 92.9,
-  "samples": 758,
+  "lapLength": 27679.5,
+  "lapEstimateSec": 109.8,
+  "samples": 923,
   "sampleStep": 29.99,
-  "minRadius": 121.8,
-  "minSelfClearance": 153.6,
+  "minRadius": 125.4,
+  "minSelfClearance": 178.4,
   "halfWidth": 43.95,
   "widthPx": 31,
   "bounds": {
     "x": [
-      -1114.8,
-      1338.1
+      -1050.0,
+      1050.0
     ],
     "z": [
-      -1861.5,
-      1616.8
+      -1780.0,
+      1475.6
     ]
   },
   "elevation": {
-    "min": 90.0005,
-    "max": 400.6171,
-    "range": 310.6166,
+    "min": 90.0013,
+    "max": 488.0788,
+    "range": 398.0775,
     "maxGrade": 0.16,
     "terms": [
       {
-        "k": 4,
-        "amp": 0.25,
-        "phase": 2.23,
-        "sharp": 3.41
+        "k": 6,
+        "amp": 0.3,
+        "phase": 1.1,
+        "sharp": 1.3
       },
       {
         "k": 2,
-        "amp": 0.94,
-        "phase": 0.29,
-        "sharp": 2.15
+        "amp": 0.45,
+        "phase": -0.7,
+        "sharp": 1.4
+      },
+      {
+        "k": 1,
+        "amp": 0.35,
+        "phase": 1.9,
+        "sharp": 1.3
       }
     ]
   },
+  "generation": {
+    "kind": "grid",
+    "seed": null,
+    "symmetric": true
+  },
+  "jumpPattern": "v8_bulwark",
+  "obstaclePattern": "v8_bulwark",
   "jumpCount": 4,
   "barrierCount": 4,
+  "dividerCount": 0,
+  "obstacleCount": 4,
+  "jumpStations": [
+    0.116273,
+    0.36,
+    0.605,
+    0.845
+  ],
   "arrowCount": 39,
   "arrowKinds": {
     "jump": 4,
     "left": 6,
-    "right": 10,
-    "straight": 19
+    "right": 9,
+    "straight": 20
+  },
+  "mechanic": {
+    "id": "checkpoint_pulse",
+    "type": "pulseGates",
+    "nameZh": "检查点脉冲",
+    "nameEn": "PULSE GATES",
+    "boostCount": 0,
+    "hazardCount": 0,
+    "pulseGateCount": 3,
+    "physics": null
   },
   "outputs": {
     "collision": {
       "path": "client/public/hexgl/textures/tracks/neon/collision.png",
-      "sha256": "da0579adedc3e6790904730c7b5fdaaa8e239ad3b2940e6f7411a8befbc8dd9f",
-      "bytes": 30029,
-      "roadPixels": 245693,
-      "ringPixels": 44790,
+      "sha256": "4f5c4e15d28b96122651383c2172e42d5dac4e03f3ea2fe4279c84b5d6c29077",
+      "bytes": 23124,
+      "roadPixels": 300046,
+      "ringPixels": 56205,
       "barrierPixels": {
-        "neon-bulwark-1": 43,
-        "neon-bulwark-2": 43,
-        "neon-bulwark-3": 42,
-        "neon-bulwark-4": 45
+        "neon-bulwark-1": 39,
+        "neon-bulwark-2": 39,
+        "neon-bulwark-3": 56,
+        "neon-bulwark-4": 42
       },
       "rampPixels": {
-        "neon-jump-1": 350,
-        "neon-jump-2": 350,
-        "neon-jump-3": 350,
-        "neon-jump-4": 351
-      }
+        "neon-jump-1": 351,
+        "neon-jump-2": 364,
+        "neon-jump-3": 336,
+        "neon-jump-4": 336
+      },
+      "dividerPixels": {}
     },
     "height": {
       "path": "client/public/hexgl/textures/tracks/neon/height.png",
-      "sha256": "dd3261bdbfe98276d4074d229165e858987cbeb6fa7ec8e9e7928cc79d7a6e3d",
-      "bytes": 105803
+      "sha256": "312c79d1fed3ea605b6665f9725fddb337638179177b38cc4b83b44db2b42491",
+      "bytes": 72114
     }
   }
 }

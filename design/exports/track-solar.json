@@ -2,95 +2,119 @@
   "version": 8,
   "generator": "tools/build-tracks.py",
   "id": "solar",
-  "name": "SOLAR PORT",
-  "nameZh": "金曜星港",
-  "shape": "cog",
+  "name": "DUNE EMPIRE",
+  "nameZh": "流金沙海",
+  "shape": "rose",
   "shapeParams": {
-    "R_base": 1580.0,
-    "R_tip": 2390.0,
-    "teeth": 8,
-    "tooth_w": 300.0,
-    "ring_lobe": 35.0,
-    "ring_k": 12,
-    "swirl": -0.28
+    "R0": 1500.0,
+    "d": 0.52,
+    "k": 6,
+    "phase": 0.2,
+    "swirl": 0.35
   },
-  "lapLength": 20836.9,
-  "lapEstimateSec": 99.5,
-  "samples": 695,
-  "sampleStep": 29.98,
-  "minRadius": 123.5,
-  "minSelfClearance": 272.4,
+  "lapLength": 22049.5,
+  "lapEstimateSec": 85.3,
+  "samples": 735,
+  "sampleStep": 30.0,
+  "minRadius": 124.0,
+  "minSelfClearance": 618.1,
   "halfWidth": 46.88,
   "widthPx": 33,
   "bounds": {
     "x": [
-      -2171.0,
-      2172.1
+      -2191.6,
+      2191.3
     ],
     "z": [
-      -2175.7,
-      2165.8
+      -2207.4,
+      2205.3
     ]
   },
   "elevation": {
-    "min": 90.0002,
-    "max": 398.4783,
-    "range": 308.478,
+    "min": 90.0011,
+    "max": 454.5051,
+    "range": 364.5039,
     "maxGrade": 0.16,
     "terms": [
       {
-        "k": 6,
-        "amp": 0.26,
-        "phase": 2.29,
-        "sharp": 2.12
+        "k": 3,
+        "amp": 0.55,
+        "phase": 0.5,
+        "sharp": 1.3
       },
       {
         "k": 2,
-        "amp": 0.56,
-        "phase": -2.53,
-        "sharp": 3.81
+        "amp": 0.42,
+        "phase": 1.0,
+        "sharp": 1.4
       },
       {
-        "k": 3,
-        "amp": 0.26,
-        "phase": -2.83,
-        "sharp": 3.65
+        "k": 1,
+        "amp": 0.3,
+        "phase": 0.2,
+        "sharp": 1.4
       }
     ]
   },
+  "generation": {
+    "kind": "rose",
+    "seed": null,
+    "symmetric": true
+  },
+  "jumpPattern": "v8_bulwark",
+  "obstaclePattern": "v8_bulwark",
   "jumpCount": 4,
   "barrierCount": 4,
-  "arrowCount": 38,
+  "dividerCount": 0,
+  "obstacleCount": 4,
+  "jumpStations": [
+    0.088,
+    0.379091,
+    0.580818,
+    0.819273
+  ],
+  "arrowCount": 31,
   "arrowKinds": {
     "jump": 4,
-    "left": 15,
-    "right": 11,
-    "straight": 8
+    "left": 4,
+    "right": 6,
+    "straight": 17
+  },
+  "mechanic": {
+    "id": "sand_pits",
+    "type": "hazards",
+    "nameZh": "流沙陷坑",
+    "nameEn": "SAND PITS",
+    "boostCount": 0,
+    "hazardCount": 6,
+    "pulseGateCount": 0,
+    "physics": null
   },
   "outputs": {
     "collision": {
       "path": "client/public/hexgl/textures/tracks/solar/collision.png",
-      "sha256": "a88b7132bf2e6fe597805ff800bd3cba2458da1b94ff79b9bd4d8d8025d7b328",
-      "bytes": 32792,
-      "roadPixels": 239128,
-      "ringPixels": 41014,
+      "sha256": "680160af9b82362d1c4d1296d052a13f41448b2656f668b95c213bc2bff1cbef",
+      "bytes": 35003,
+      "roadPixels": 252980,
+      "ringPixels": 43174,
       "barrierPixels": {
-        "solar-bulwark-1": 50,
-        "solar-bulwark-2": 46,
-        "solar-bulwark-3": 45,
-        "solar-bulwark-4": 40
+        "solar-bulwark-1": 47,
+        "solar-bulwark-2": 45,
+        "solar-bulwark-3": 44,
+        "solar-bulwark-4": 45
       },
       "rampPixels": {
-        "solar-jump-1": 350,
-        "solar-jump-2": 351,
-        "solar-jump-3": 350,
-        "solar-jump-4": 353
-      }
+        "solar-jump-1": 351,
+        "solar-jump-2": 349,
+        "solar-jump-3": 351,
+        "solar-jump-4": 349
+      },
+      "dividerPixels": {}
     },
     "height": {
       "path": "client/public/hexgl/textures/tracks/solar/height.png",
-      "sha256": "63b68d50cfc6d0f192ec64e7bc9d0e94c51a76aa3792d8b4e768e99195cef5a0",
-      "bytes": 109169
+      "sha256": "54460e76aad5b627b54de62170796e237123d573a98a49628b831f812e0f9c43",
+      "bytes": 124088
     }
   }
 }

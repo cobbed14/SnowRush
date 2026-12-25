@@ -148,12 +148,13 @@ class GatewayIntegrationTest {
         assertTrue(pong.contains("\"type\":\"pong\""));
         assertTrue(pong.contains("\"t\":123"));
 
-        // HexGL 完赛遥测提交入库
-        player.send("{\"type\":\"score\",\"mode\":\"circuit\",\"laps\":3,\"totalMs\":200000,\"bestLapMs\":61000,\"topSpeedKph\":946,\"boostCount\":4,\"collisions\":2}");
+        // HexGL 完赛遥测提交入库（v9.1 携带 track）
+        player.send("{\"type\":\"score\",\"track\":\"neon\",\"mode\":\"circuit\",\"laps\":3,\"totalMs\":200000,\"bestLapMs\":61000,\"topSpeedKph\":946,\"boostCount\":4,\"collisions\":2}");
         String ack = player.nextMessage(5, TimeUnit.SECONDS);
         assertNotNull(ack);
         assertTrue(ack.contains("\"type\":\"score_ack\""), "应收到 score_ack: " + ack);
         assertTrue(ack.contains("\"recordId\":"));
+        assertTrue(ack.contains("\"track\":\"neon\""), ack);
         assertTrue(ack.contains("\"best\":200000"), ack);
         assertTrue(ack.contains("\"bestLapMs\":61000"), ack);
         assertTrue(ack.contains("\"rank\":1"), ack);

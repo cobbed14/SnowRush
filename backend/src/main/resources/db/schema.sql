@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS `user` (
 CREATE TABLE IF NOT EXISTS `race_record` (
     id             BIGINT AUTO_INCREMENT PRIMARY KEY,
     user_id        BIGINT       NOT NULL,
+    track          VARCHAR(16)  NOT NULL DEFAULT 'aurora',
     mode           VARCHAR(16)  NOT NULL,
     total_ms       BIGINT       NOT NULL,
     best_lap_ms    BIGINT       NOT NULL,
@@ -25,9 +26,9 @@ CREATE TABLE IF NOT EXISTS `race_record` (
     collisions     INT          NOT NULL DEFAULT 0,
     created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_race_record_user FOREIGN KEY (user_id) REFERENCES `user` (id),
-    KEY idx_race_mode_total (mode, total_ms),
-    KEY idx_race_mode_lap (mode, best_lap_ms),
-    KEY idx_race_user_mode (user_id, mode)
+    KEY idx_race_track_mode_total (track, mode, total_ms),
+    KEY idx_race_track_mode_lap (track, mode, best_lap_ms),
+    KEY idx_race_user_track_mode (user_id, track, mode)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- v7.2 皮肤商店：已兑换皮肤。星星不单独记账（由各赛制个人最佳按阈值派生，只会增加不会丢失），

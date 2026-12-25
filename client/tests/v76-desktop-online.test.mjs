@@ -59,19 +59,21 @@ test('api.js：在线模式令牌键按服务器隔离、请求失败不回退 m
   assert.equal(api.getToken(), 'online-token-A');
   assert.deepEqual(api.getUser(), { id: 1, username: 'neo' });
 
-  // 在线：排行榜正常请求走同源 /api 代理
-  const board = await api.getLeaderboard('sprint');
+  // 在线：排行榜正常请求走同源 /api 代理（v9.1 榜单按 track + mode 隔离）
+  const board = await api.getLeaderboard('neon', 'sprint');
+  assert.equal(board.track, 'neon');
+  assert.equal(board.mode, 'sprint');
   assert.equal(board.entries[0].nickname, 'REAL');
-  assert.equal(calls[0].url, '/api/leaderboard?mode=sprint');
+  assert.equal(calls[0].url, '/api/leaderboard?track=neon&mode=sprint');
 
   // 在线：网络错误不得降级为 mock 演示榜
   fetchImpl = async () => { throw new Error('ECONNREFUSED'); };
-  await assert.rejects(() => api.getLeaderboard('sprint'), /无法连接联机服务器/);
+  await assert.rejects(() => api.getLeaderboard('aurora', 'sprint'), /无法连接联机服务器/);
   // 在线：503 也不得降级
   fetchImpl = async () => ({ ok: false, status: 503, text: async () => JSON.stringify({ message: '无法连接联机服务器，请确认房主已启动后端且与本机在同一网络' }) });
-  await assert.rejects(() => api.getLeaderboard('sprint'), /无法连接联机服务器/);
+  await assert.rejects(() => api.getLeaderboard('aurora', 'sprint'), /无法连接联机服务器/);
   // 写操作始终失败关闭
-  await assert.rejects(() => api.submitScore({ mode: 'sprint' }), /无法连接联机服务器/);
+  await assert.rejects(() => api.submitScore({ track: 'neon', mode: 'sprint' }), /无法连接联机服务器/);
 
   // 切换服务器：新键读取为空，避免把 A 服务器令牌发给 B 服务器
   setRuntime({ mode: 'online', serverUrl: 'https://192.168.1.20:8443', serverKey: 'srvB', wsBase: 'ws://127.0.0.1:17861' });
@@ -86,7 +88,8 @@ test('api.js：在线模式令牌键按服务器隔离、请求失败不回退 m
   api.setToken('offline-token');
   assert.equal(store.get('snow_rush_token'), 'offline-token');
   fetchImpl = async () => { throw new Error('offline network down'); };
-  const demo = await api.getLeaderboard('sprint');
+  const demo = await api.getLeaderboard('aurora', 'sprint');
+  assert.equal(demo.track, 'aurora');
   assert.equal(demo.entries.length, 3, '离线/网页保持原 mock 演示降级');
 
   delete globalThis.window;

@@ -47,8 +47,9 @@ public class GameService {
      * 遥测合理性校验：单圈下限、最快圈不慢于平均圈、总时长上限、极速与事件计数范围。
      */
     @Transactional
-    public SubmitResult submitScore(User user, String mode, long totalMs, long bestLapMs,
+    public SubmitResult submitScore(User user, String track, String mode, long totalMs, long bestLapMs,
                                    int topSpeedKph, int boostCount, int collisions) {
+        String trackId = TrackCatalog.resolve(track);
         ModeRule rule = MODES.get(mode);
         if (rule == null) {
             throw ApiException.badRequest("非法竞速赛制: " + mode);
@@ -75,6 +76,7 @@ public class GameService {
 
         RaceRecord record = new RaceRecord();
         record.setUserId(user.getId());
+        record.setTrack(trackId);
         record.setMode(mode);
         record.setTotalMs(totalMs);
         record.setBestLapMs(bestLapMs);
@@ -87,12 +89,12 @@ public class GameService {
         int points = pointsFor(rule, totalMs, collisions);
         users.addPoints(user.getId(), points);
 
-        RaceRecord best = personalBest(user.getId(), mode);
-        int rank = rankOf(user.getId(), mode);
-        // v7.2 成就星星：本场星级按本场用时评定；累计与余额来自同一事务内刚写入的成绩。
-        int stars = achievements.starsFor(mode, totalMs);
+        RaceRecord best = personalBest(user.getId(), trackId, mode);
+        int rank = rankOf(user.getId(), trackId, mode);
+        // v9.1 成就星星：本场星级按（赛道, 赛制）阈值评定；累计与余额来自同一事务内刚写入的成绩。
+        int stars = achievements.starsFor(trackId, mode, totalMs);
         AchievementService.Progress progress = achievements.progress(user.getId());
-        return new SubmitResult(record.getId(), best.getTotalMs(), best.getBestLapMs(), rank, points,
+        return new SubmitResult(record.getId(), trackId, best.getTotalMs(), best.getBestLapMs(), rank, points,
                 stars, progress.earnedStars(), progress.balanceStars());
     }
 
@@ -105,34 +107,37 @@ public class GameService {
         return (int) Math.max(0L, rule.basePoints() + bonus - penalty);
     }
 
-    public List<RaceRecord> myRecords(User user, String mode, int limit) {
+    public List<RaceRecord> myRecords(User user, String track, String mode, int limit) {
+        String trackId = (track == null || track.isBlank()) ? null : TrackCatalog.resolve(track);
         if (mode != null && !mode.isBlank() && !MODES.containsKey(mode)) {
             throw ApiException.badRequest("非法竞速赛制: " + mode);
         }
-        return records.findByUser(user.getId(), mode, clampLimit(limit));
+        return records.findByUser(user.getId(), trackId, mode, clampLimit(limit));
     }
 
-    public List<RaceRecord> leaderboard(String mode, int limit) {
+    public List<RaceRecord> leaderboard(String track, String mode, int limit) {
+        String trackId = TrackCatalog.resolve(track);
         String selected = (mode == null || mode.isBlank()) ? DEFAULT_MODE : mode;
         if (!MODES.containsKey(selected)) {
             throw ApiException.badRequest("非法竞速赛制: " + selected);
         }
-        return records.leaderboard(selected, clampLimit(limit));
+        return records.leaderboard(trackId, selected, clampLimit(limit));
     }
 
-    /** 用户某赛制的个人最佳记录；没有记录时抛 404。 */
-    public RaceRecord personalBest(Long userId, String mode) {
+    /** 用户某赛道某赛制的个人最佳记录；没有记录时抛 404。 */
+    public RaceRecord personalBest(Long userId, String track, String mode) {
+        String trackId = TrackCatalog.resolve(track);
         if (!MODES.containsKey(mode)) {
             throw ApiException.badRequest("非法竞速赛制: " + mode);
         }
-        RaceRecord best = records.findBestByUser(userId, mode);
-        if (best == null) throw ApiException.notFound("尚无该赛制记录");
+        RaceRecord best = records.findBestByUser(userId, trackId, mode);
+        if (best == null) throw ApiException.notFound("尚无该赛道该赛制记录");
         return best;
     }
 
-    /** 用户在指定赛制排行榜中的名次（1 起）；有待提交记录时必存在。 */
-    public int rankOf(Long userId, String mode) {
-        List<RaceRecord> board = records.leaderboard(mode, Integer.MAX_VALUE);
+    /** 用户在指定赛道指定赛制排行榜中的名次（1 起）；有待提交记录时必存在。 */
+    public int rankOf(Long userId, String track, String mode) {
+        List<RaceRecord> board = records.leaderboard(track, mode, Integer.MAX_VALUE);
         for (int i = 0; i < board.size(); i++) {
             if (board.get(i).getUserId().equals(userId)) return i + 1;
         }
@@ -144,9 +149,10 @@ public class GameService {
     }
 
     /**
-     * 成绩提交结果：recordId 为本次记录；bestTotalMs/bestLapMs 为个人最佳；
+     * 成绩提交结果：recordId 为本次记录，track 为归一化后的赛道 id（缺省 aurora）；
+     * bestTotalMs/bestLapMs 为该赛道该赛制下的个人最佳；
      * stars 为本场星级（0–3），starsTotal 为累计已获得星星，balanceStars 为当前可用星星余额（已获得 - 已花费）。
      */
-    public record SubmitResult(long recordId, long bestTotalMs, long bestLapMs, int rank, int pointsAwarded,
-                               int stars, int starsTotal, int balanceStars) {}
+    public record SubmitResult(long recordId, String track, long bestTotalMs, long bestLapMs, int rank,
+                               int pointsAwarded, int stars, int starsTotal, int balanceStars) {}
 }

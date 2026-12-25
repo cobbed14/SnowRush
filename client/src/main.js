@@ -1,6 +1,6 @@
 // HexRush 入口：登录 → 大厅 → 手机配对 → 装载 HexGL → 竞速 → 结算上传。
 import './styles.css';
-import { CONFIG, TRACKS, resolveTrackId, getModeConfig, desktopRuntime } from './config.js';
+import { CONFIG, TRACKS, resolveTrackId, getModeConfig } from './config.js';
 import { InputManager } from './input/input.js';
 import { UI } from './ui/ui.js';
 import { NetClient } from './net/ws.js';
@@ -9,6 +9,17 @@ import { getShip, normalizeShipId } from './ship-catalog.js';
 import * as api from './net/api.js';
 
 const SHIP_STORAGE_KEY = 'hexrush.ship';
+
+// v9.0.1 首屏等待上限：在线后端不可达时不再无限等待（旧实现三批只读请求串行，最长可等 60 秒以上，页面只剩深色空屏）。
+const LOBBY_BOOT_TIMEOUT_MS = 2500;
+
+/** 给只读首屏请求加总时限：超时先按降级值渲染大厅，迟到的响应仍会回填到对象（不阻塞首屏）。 */
+function withinBootTimeout(promise, fallback, ms = LOBBY_BOOT_TIMEOUT_MS) {
+  return Promise.race([
+    promise.catch(() => fallback),
+    new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
 
 const ZERO_INPUT = { steer: 0, throttle: 0, brake: 0, airbrake: 0, drift: 0 };
 const ACTIVE_STATES = new Set(['countdown', 'racing', 'paused']);
@@ -49,11 +60,9 @@ class App {
 
   // ------------------------------ 飞船选择（仅外观） ------------------------------
   _loadShipId() {
-    // v7.5/v7.6 桌面版（preload 注入 window.hexrushDesktop.runtime）：仅离线模式首次默认 Ship 03（参考截图座驾）；
-    // 在线模式与网页版一致默认 Feisar，由后端 /api/shop 的 owned 决定可选舰船。
-    const rt = desktopRuntime();
-    const offlineDesktop = !!(rt && rt.mode === 'offline');
-    const fallback = offlineDesktop ? 'ship03' : 'feisar';
+    // v9.1：离线与在线/网页统一——新账号 0★ 只拥有免费的 Feisar，其余飞艇须用成就星星兑换。
+    // 不再给离线桌面版默认 Ship 03：已有解锁记录的用户仍从 localStorage 恢复上次座驾。
+    const fallback = 'feisar';
     try { return normalizeShipId(localStorage.getItem(SHIP_STORAGE_KEY) || fallback); } catch (e) { return fallback; }
   }
 
@@ -63,8 +72,13 @@ class App {
   }
 
   start() {
-    if (api.getToken()) this._enterLobby();
-    else this._showLogin();
+    if (api.getToken()) {
+      // 先给启动过渡画面，再异步拉取大厅数据（旧登录态 + 联机服务器不可达时不再长时间黑屏）
+      this.ui.showBooting();
+      this._enterLobby();
+    } else {
+      this._showLogin();
+    }
   }
 
   // ------------------------------ 账号与大厅 ------------------------------
@@ -92,17 +106,32 @@ class App {
 
     const modes = CONFIG.modes;
     const keys = Object.keys(modes);
+    // v9.1：排行榜与个人最佳按「赛道 × 赛制」独立。预置 5 × 3 全量结构，再并行拉取；
+    // 整体受首屏等待上限约束：服务器不可达时最多等 LOBBY_BOOT_TIMEOUT_MS，其余保持空榜/无最佳。
+    const trackIds = TRACKS.map((t) => t.id);
     const leaderboards = {};
     const personalBest = {};
-    await Promise.all(keys.map(async (key) => {
-      try { leaderboards[key] = await api.getLeaderboard(key); } catch (e) { leaderboards[key] = { entries: [] }; }
-      try { personalBest[key] = await api.getPersonalBest(key); } catch (e) { personalBest[key] = { best: null }; }
-    }));
+    for (const tid of trackIds) {
+      leaderboards[tid] = {};
+      personalBest[tid] = {};
+      for (const key of keys) {
+        leaderboards[tid][key] = { track: tid, mode: key, entries: [] };
+        personalBest[tid][key] = { track: tid, mode: key, best: null };
+      }
+    }
+    await withinBootTimeout(Promise.all(trackIds.flatMap((tid) => keys.map(async (key) => {
+      const [leaderboard, best] = await Promise.all([
+        api.getLeaderboard(tid, key).catch(() => null),
+        api.getPersonalBest(tid, key).catch(() => ({ track: tid, mode: key, best: null })),
+      ]);
+      if (leaderboard) leaderboards[tid][key] = leaderboard;
+      if (best) personalBest[tid][key] = best;
+    }))), null);
     // v7.2：成就星星与皮肤商店状态（后端未升级/不可达时降级为 null，选船保持旧行为；成绩提交仍会如实报错）
-    const [achievements, shop] = await Promise.all([
+    const [achievements, shop] = await withinBootTimeout(Promise.all([
       api.getAchievements().catch(() => null),
       api.getShop().catch(() => null),
-    ]);
+    ]), [null, null]);
     this.achievements = achievements;
     this.shop = shop;
     this._syncOwnedShip(shop);
@@ -175,19 +204,31 @@ class App {
     }
   }
 
-  /** 成绩提交成功后，把本场星级/余额同步到内存中的成就与商店快照（大厅下次进入会重新拉取）。 */
+  /** 成绩提交成功后，把本场（赛道, 赛制）的星级/余额同步到内存中的成就与商店快照（大厅下次进入会重新拉取）。 */
   _applyStarProgress(info) {
     if (!info || info.starsTotal == null) return;
+    const track = info.track || this.trackId || 'aurora';
     const patch = { earnedStars: info.starsTotal, balanceStars: info.balanceStars ?? info.starsTotal };
-    if (this.shop) this.shop = { ...this.shop, ...patch };
-    if (this.achievements) {
-      const modes = (this.achievements.modes || []).map((m) => {
-        if (m.mode !== info.mode) return m;
-        const best = m.bestTotalMs == null ? info.bestTotalMs : Math.min(m.bestTotalMs, info.bestTotalMs ?? m.bestTotalMs);
+    const merge = (prog) => {
+      if (!prog) return prog;
+      if (!Array.isArray(prog.modes)) return { ...prog, ...patch };
+      // 只更新本场（track, mode）那一格，其余赛道/赛制保持不变（赛道层级互相独立）
+      const modes = prog.modes.map((m) => {
+        if ((m.track || 'aurora') !== track || m.mode !== info.mode) return m;
+        const best = m.bestTotalMs == null ? info.bestTotalMs ?? info.best : Math.min(m.bestTotalMs, info.bestTotalMs ?? info.best);
         return { ...m, stars: Math.max(m.stars || 0, info.stars || 0), bestTotalMs: best };
       });
-      this.achievements = { ...this.achievements, ...patch, modes };
-    }
+      const tracks = Array.isArray(prog.tracks)
+        ? prog.tracks.map((t) => {
+          if (t.track !== track) return t;
+          const tModes = modes.filter((m) => (m.track || 'aurora') === track);
+          return { ...t, modes: tModes, earnedStars: tModes.reduce((sum, m) => sum + (m.stars || 0), 0) };
+        })
+        : prog.tracks;
+      return { ...prog, ...patch, modes, tracks };
+    };
+    if (this.shop) this.shop = merge(this.shop);
+    if (this.achievements) this.achievements = merge(this.achievements);
   }
 
   _logout() {
@@ -327,7 +368,7 @@ class App {
   _launchEngine() {
     if (!this.mode || !this.frameReady) return;
     this.ui.hideModal();
-    this.ui.showHUD(this.mode, getShip(this.shipId));
+    this.ui.showHUD(this.mode, getShip(this.shipId), this.trackId);
     this.paused = false;
     this._finishing = false;
     this.raceState = 'countdown';
@@ -408,8 +449,10 @@ class App {
       this.raceState = 'idle';
       this.input.detach();
       this._inputAttached = false;
-      if (api.getToken()) this._enterLobby();
-      else this._showLogin();
+      if (api.getToken()) {
+        this.ui.showBooting();
+        this._enterLobby();
+      } else this._showLogin();
     }
   }
 
@@ -512,7 +555,7 @@ class App {
 
   // ------------------------------ 结算与成绩上传 ------------------------------
   _buildPayload(result) {
-    return buildScorePayload(this.modeKey, this.mode, result);
+    return buildScorePayload(this.modeKey, this.mode, result, this.trackId);
   }
 
   async _finishRace(result) {

@@ -6,14 +6,31 @@ import { SHIPS, getShip, normalizeShipId } from '../ship-catalog.js';
 import { TrackMap } from '../../public/arena/js/map.js';
 import { desktopRuntime, desktopMode } from '../config.js';
 
-let trackDataPromise = null;
-function loadTrackData() {
-  if (!trackDataPromise) {
-    trackDataPromise = fetch('./hexgl/data/arena-track.json')
+// v8.1：小地图必须与实际赛道一致 —— 按 trackId 从 arena-tracks.json 取对应赛道，
+// 只有在多赛道包缺失时才回退到 v7 单赛道快照 arena-track.json。
+let trackIndexPromise = null;
+const trackDataCache = new Map();
+function loadTrackIndex() {
+  if (!trackIndexPromise) {
+    trackIndexPromise = fetch('./hexgl/data/arena-tracks.json')
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
   }
-  return trackDataPromise;
+  return trackIndexPromise;
+}
+export function loadTrackData(trackId = 'aurora') {
+  const key = String(trackId || 'aurora');
+  if (!trackDataCache.has(key)) {
+    trackDataCache.set(key, loadTrackIndex().then((index) => {
+      const tracks = index && index.tracks;
+      if (tracks && tracks[key]) return tracks[key];
+      if (tracks && index.default && tracks[index.default]) return tracks[index.default];
+      return fetch('./hexgl/data/arena-track.json')
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+    }));
+  }
+  return trackDataCache.get(key);
 }
 
 export function formatTime(ms) {
@@ -66,6 +83,19 @@ export class UI {
     this.screenRoot.innerHTML = '';
     this.screenRoot.className = '';
     this.hud = null;
+  }
+
+  /** 启动过渡画面（v9.0.1）：取大厅数据前先给出画面，避免等待网络时只有纯深色空屏（看起来像黑屏）。 */
+  showBooting(label = '正在进入维修区…') {
+    this.showScreen(`
+      <div class="hr-screen boot-screen">
+        <div class="boot-card">
+          <p class="hero-kicker">HEXRUSH // LINKING</p>
+          <h2>${escapeHtml(label)}</h2>
+          <div class="boot-bar"><i></i></div>
+        </div>
+      </div>
+    `);
   }
 
   showModal(html) {
@@ -190,8 +220,7 @@ export class UI {
    */
   _shipDockHtml(rawId, shop = this._lobbyShop, ach = this._lobbyAch) {
     const active = getShip(rawId);
-    // v7.5/v7.6 离线桌面版：全舰默认解锁，文案改用「独立离线版全舰开放」；在线模式与网页版按后端商店规则显示。
-    const desktopStandalone = desktopMode() === 'offline';
+    // v9.1：成就星星已迁移到赛道层级（5 赛道 × 3 赛制 × 3 星 = 45★），离线与在线/网页统一用星星兑换飞艇。
     const skinMap = {};
     (shop?.skins || []).forEach((s) => { skinMap[s.id] = s; });
     const balance = shop?.balanceStars;
@@ -217,8 +246,7 @@ export class UI {
     const owned = !st || st.owned;
     let detail;
     if (owned) {
-      const ownNote = st ? (st.free ? '免费原厂艇 · 默认拥有'
-        : (st.owned && st.pricePaid === 0 && desktopStandalone ? '独立离线版 · 默认解锁' : `已用 ★ ${st.price} 兑换 · 已拥有`)) : '';
+      const ownNote = st ? (st.free ? '免费原厂艇 · 默认拥有' : `已用 ★ ${st.price} 兑换 · 已拥有`) : '';
       detail = `
       <div class="ship-detail" style="--ship-accent:${active.accent}">
         <span class="ship-detail-mark">当前座驾</span>
@@ -229,7 +257,7 @@ export class UI {
       const price = st.price;
       const have = balance ?? 0;
       const enough = balance != null && have >= price;
-      const budgetNote = ach ? ` · 星星总产出 ${ach.totalStars} ★ = ${ach.trackCount} 地图 × 3 赛制 × 3 星` : '';
+      const budgetNote = ach ? ` · 星星总产出 ${ach.totalStars} ★ = ${ach.trackCount} 赛道 × 3 赛制 × 3 星` : '';
       detail = `
       <div class="ship-detail is-locked" style="--ship-accent:${active.accent}">
         <span class="ship-detail-mark">未解锁</span>
@@ -242,7 +270,7 @@ export class UI {
     return `
       <div class="ship-dock-head">
         <div><p class="section-kicker">SELECT YOUR HULL // 5 SHIPS</p><h2>选择你的飞船</h2></div>
-        <span class="ship-dock-note">${desktopStandalone ? 'Feisar 免费 · 独立离线版全舰开放 · 五艘飞船操控与物理完全一致' : 'Feisar 免费 · 其余皮肤用成就星星兑换 · 五艘飞船操控与物理完全一致'}</span>
+        <span class="ship-dock-note">Feisar 免费 · 其余皮肤用成就星星兑换 · 五艘飞船操控与物理完全一致</span>
       </div>
       <div class="ship-grid" role="radiogroup" aria-label="五选一飞船">${cards}</div>
       ${detail}`;
@@ -263,30 +291,40 @@ export class UI {
     if (!el || !progress) return;
     const bal = Number(progress.balanceStars) || 0;
     el.innerHTML = `<i>★</i><b>${bal}</b><small>/ ${progress.totalStars ?? '--'} 可产出</small>`;
-    el.title = `成就星星：已获得 ${progress.earnedStars ?? 0} ★ · 已兑换花费 ${progress.spentStars ?? 0} ★ · 可用 ${bal} ★（总产出 ${progress.totalStars ?? '--'} ★）`;
+    el.title = `成就星星：已获得 ${progress.earnedStars ?? 0} ★ · 已兑换花费 ${progress.spentStars ?? 0} ★ · 可用 ${bal} ★（总产出 ${progress.totalStars ?? '--'} ★ = ${progress.trackCount ?? 5} 赛道 × ${progress.maxStarsPerTrack ?? 9} 星）`;
   }
 
   showLobby({ user, modes, leaderboards, personalBest, tracks = [], trackId = 'aurora', onTrack, onPick, onPair, selectedShipId = 'feisar', onSelectShip, achievements = null, shop = null, onUnlockShip = null }) {
     const pilotName = escapeHtml(user?.nickname || user?.username || 'PILOT');
     const avatar = escapeHtml(String(user?.nickname || user?.username || 'P').slice(0, 1).toUpperCase());
-    const activeTrack = tracks.find((t) => t.id === trackId) || tracks[0] || { id: 'aurora', order: 1, name: 'AURORA VEIL', nameZh: '极光回旋', subtitle: '冰蓝极光 · 六折流线长环', tagline: '', accent: '#37e6ff', lapKm: 27.2, lapSec: 92, jumps: 4, arrows: 38 };
+    const activeTrack = tracks.find((t) => t.id === trackId) || tracks[0] || { id: 'aurora', order: 1, name: 'AURORA VERTIGO', nameZh: '极光回旋', subtitle: '初代经典 · 极光回旋深空天轨（原版）', tagline: 'v7 原始赛道原样还原：32.1 km 旧地形、两座琥珀分流岛与四段原版 MAGLEAP 飞坡。', accent: '#37e6ff', lapKm: 32.1, lapSec: 95.3, jumps: 4, arrows: 0, mechanicId: 'classic_sector', mechanicZh: '初代回旋', mechanicEn: 'AURORA VERTIGO', mechanicDesc: '原始极光回旋原样运行：旧地形、原始出生点、三处检查点、两座分流岛与四段原版 MAGLEAP 飞坡，不叠加任何新版道具。' };
     const trackButtons = tracks.length ? `
       <div class="track-picker" role="radiogroup" aria-label="选择赛道">
         ${tracks.map((t) => `
-          <button class="track-option${t.id === activeTrack.id ? ' is-active' : ''}" type="button" role="radio" aria-checked="${t.id === activeTrack.id}" data-track="${escapeHtml(t.id)}" style="--accent:${escapeHtml(t.accent)}${t.accent2 ? `;--accent-2:${escapeHtml(t.accent2)}` : ''}">
+          <button class="track-option${t.id === activeTrack.id ? ' is-active' : ''}" type="button" role="radio" aria-checked="${t.id === activeTrack.id}" data-track="${escapeHtml(t.id)}" title="${escapeHtml(t.mechanicDesc || '')}" style="--accent:${escapeHtml(t.accent)}${t.accent2 ? `;--accent-2:${escapeHtml(t.accent2)}` : ''}">
             <span class="track-option-no">0${Number(t.order) || 1}</span>
             <b>${escapeHtml(t.name)}</b>
             <span class="track-option-zh">${escapeHtml(t.nameZh || '')}</span>
             <small>${Number(t.lapKm || 0).toFixed(1)} km · 约 ${Math.floor(Number(t.lapSec || 0) / 60)}:${String(Math.round(Number(t.lapSec || 0)) % 60).padStart(2, '0')} · ${Number(t.jumps) || 4} 飞跃</small>
+            ${t.mechanicZh ? `<em class="track-option-mech">${escapeHtml(t.mechanicZh)}${t.mechanicEn ? ` · ${escapeHtml(t.mechanicEn)}` : ''}</em>` : ''}
           </button>`).join('')}
       </div>` : '';
     this._lobbyShipId = normalizeShipId(selectedShipId);
     this._lobbyShop = shop;
     this._lobbyAch = achievements;
+    // v9.1：星星与排行榜都按「赛道 × 赛制」隔离。achievements 新结构含 tracks[].modes；
+    // 逐赛道取该赛道的三种模式进度（旧扁平结构 / 缺字段时回退为 0 星，仅用于展示）。
+    const trackModesOf = (tid) => {
+      const fromTracks = Array.isArray(achievements?.tracks)
+        ? achievements.tracks.find((t) => t.track === tid)?.modes : null;
+      if (Array.isArray(fromTracks) && fromTracks.length) return fromTracks;
+      const flat = (achievements?.modes || []).filter((m) => !m.track || m.track === tid);
+      return flat;
+    };
     const achByMode = {};
-    (achievements?.modes || []).forEach((m) => { achByMode[m.mode] = m; });
+    trackModesOf(activeTrack.id).forEach((m) => { achByMode[m.mode] = m; });
     const cards = Object.entries(modes).map(([key, m], i) => {
-      const best = personalBest[key]?.best;
+      const best = personalBest?.[activeTrack.id]?.[key]?.best ?? personalBest?.[key]?.best;
       const ach = achByMode[key];
       const stars = ach ? ach.stars : 0;
       const rule = ach
@@ -298,33 +336,68 @@ export class UI {
           <h2>${escapeHtml(m.label)}</h2>
           <span class="mode-en">${escapeHtml(m.en)} · ${escapeHtml(m.tune)}</span>
           <p class="mode-desc">${escapeHtml(m.desc)}</p>
-          <div class="mode-ach"><span class="mode-stars" aria-label="当前成就 ${stars} / 3 星">${starGlyphs(stars)}</span><small>${rule || '完赛后按用时结算 0–3 星'}</small></div>
+          <div class="mode-ach"><span class="mode-stars" aria-label="${escapeHtml(activeTrack.nameZh || activeTrack.name)} ${escapeHtml(m.label)} 当前成就 ${stars} / 3 星">${starGlyphs(stars)}</span><small>${rule || '完赛后按用时结算 0–3 星'}</small></div>
           <div class="mode-foot">
-            <span class="mode-best"><span>个人最佳总用时</span><b>${best != null ? formatTime(best) : '--:--.---'}</b></span>
+            <span class="mode-best"><span>${escapeHtml(activeTrack.nameZh || activeTrack.name)} 个人最佳总用时</span><b>${best != null ? formatTime(best) : '--:--.---'}</b></span>
             <span class="mode-go">发车 <i>→</i></span>
           </div>
         </button>`;
     }).join('');
 
     const wallet = shop
-      ? `<span class="star-wallet" id="starWallet" title="成就星星：已获得 ${shop.earnedStars ?? 0} ★ · 已兑换花费 ${shop.spentStars ?? 0} ★ · 可用 ${shop.balanceStars ?? 0} ★（总产出 ${shop.totalStars ?? '--'} ★）"><i>★</i><b>${shop.balanceStars ?? 0}</b><small>/ ${shop.totalStars ?? '--'} 可产出</small></span>`
+      ? `<span class="star-wallet" id="starWallet" title="成就星星：已获得 ${shop.earnedStars ?? 0} ★ · 已兑换花费 ${shop.spentStars ?? 0} ★ · 可用 ${shop.balanceStars ?? 0} ★（总产出 ${shop.totalStars ?? '--'} ★ = ${shop.trackCount ?? 5} 赛道 × ${shop.maxStarsPerTrack ?? 9} 星）"><i>★</i><b>${shop.balanceStars ?? 0}</b><small>/ ${shop.totalStars ?? '--'} 可产出</small></span>`
       : '<span class="star-wallet" id="starWallet" title="成就星星（后端未就绪）"><i>★</i><b>--</b></span>';
 
-    const boards = Object.entries(modes).map(([key, m]) => {
-      const rows = (leaderboards[key]?.entries || []).slice(0, 5).map((e, i) => `
-        <tr>
+    // ---- 赛道荣誉榜（v9.1）：先选地图，再分别展示该赛道三种赛制下每位玩家的完赛用时（从短到长） ----
+    const boardTracks = tracks.length ? tracks : [activeTrack];
+    const initialBoardTrack = boardTracks.some((t) => t.id === activeTrack.id) ? activeTrack.id : boardTracks[0].id;
+    // 新结构 leaderboards[track][mode].entries；兼容旧结构 leaderboards[mode].entries（仅当前赛道）
+    const entriesFor = (tid, key) => {
+      const nested = leaderboards?.[tid]?.[key];
+      const arr = nested?.entries ?? (tid === activeTrack.id ? leaderboards?.[key]?.entries : null) ?? [];
+      return Array.isArray(arr)
+        ? arr.slice().sort((a, b) => (Number(a.totalMs) || 0) - (Number(b.totalMs) || 0))
+        : [];
+    };
+    const boardsFor = (tid) => {
+      const t = boardTracks.find((x) => x.id === tid) || activeTrack;
+      const achBy = {};
+      trackModesOf(tid).forEach((m) => { achBy[m.mode] = m; });
+      return Object.entries(modes).map(([key, m]) => {
+        const entries = entriesFor(tid, key);
+        const rows = entries.map((e, i) => {
+          const mine = user && e.username && e.username === user.username;
+          return `
+        <tr${mine ? ' class="is-me"' : ''}>
           <td class="rank">${String(i + 1).padStart(2, '0')}</td>
-          <td>${escapeHtml(e.nickname || e.username || `车手#${e.userId ?? '?'}`)}</td>
+          <td>${escapeHtml(e.nickname || e.username || `车手#${e.userId ?? '?'}`)}${mine ? ' <em class="me-tag">YOU</em>' : ''}</td>
           <td class="time">${formatTime(e.totalMs)}</td>
-        </tr>`).join('');
-      return `
-        <section class="board-card" style="--accent:${m.accent}">
-          <div class="board-title"><b>${escapeHtml(m.label)} · 最快车手</b><span>TOP 5</span></div>
-          <table class="board-table">
-            <thead><tr><th>POS</th><th>PILOT</th><th>TOTAL TIME</th></tr></thead>
-            <tbody>${rows || '<tr><td class="empty" colspan="3">暂无完赛记录，等待首位车手</td></tr>'}</tbody>
-          </table>
+        </tr>`;
+        }).join('');
+        const ach = achBy[key];
+        const rule = ach
+          ? `3★ ≤ ${formatTime(ach.threeStarMs)} · 2★ ≤ ${formatTime(ach.twoStarMs)} · 1★ ≤ ${formatTime(ach.oneStarMs)}`
+          : '';
+        return `
+        <section class="board-card" style="--accent:${m.accent}" data-board-card="${escapeHtml(tid)}-${escapeHtml(key)}">
+          <div class="board-title"><b>${escapeHtml(m.label)} · 最快车手</b><span>${escapeHtml(t.nameZh || t.name)} · ${entries.length} 人完赛</span></div>
+          ${rule ? `<div class="board-rule">${rule}</div>` : ''}
+          <div class="board-table-wrap">
+            <table class="board-table">
+              <thead><tr><th>POS</th><th>PILOT</th><th>TOTAL TIME</th></tr></thead>
+              <tbody>${rows || '<tr><td class="empty" colspan="3">该赛道此赛制暂无完赛记录，等待首位车手</td></tr>'}</tbody>
+            </table>
+          </div>
         </section>`;
+      }).join('');
+    };
+    const boardTabsHtml = boardTracks.map((t) => {
+      const on = t.id === initialBoardTrack;
+      return `<button class="board-map${on ? ' is-active' : ''}" type="button" role="tab" aria-selected="${on}" aria-controls="boardsGrid" data-board-track="${escapeHtml(t.id)}" style="--accent:${escapeHtml(t.accent)}${t.accent2 ? `;--accent-2:${escapeHtml(t.accent2)}` : ''}">
+        <span class="board-map-no">0${Number(t.order) || 1}</span>
+        <b>${escapeHtml(t.name)}</b>
+        <small>${escapeHtml(t.nameZh || '')}</small>
+      </button>`;
     }).join('');
 
     const rt = desktopRuntime();
@@ -352,18 +425,23 @@ export class UI {
           <div>
             <p class="section-kicker">CHOOSE YOUR RACE FORMAT // ${escapeHtml(activeTrack.name)}</p>
             <h1>选择赛制，踩下推进器。</h1>
-            <p>所有赛制都在 v8 五条未来赛道中选择的一条举行：每条赛道全长 21–27 km、单圈约 1 分 30 秒，设有 4 处可飞跃的能量闸与 30+ 方向箭头。当前赛道：<b>${escapeHtml(activeTrack.name)} · ${escapeHtml(activeTrack.nameZh || '')}</b>。${escapeHtml(activeTrack.tagline || '')} 按完赛总用时从快到慢排名；每场按用时评定 0–3 星成就，积攒星星可在选船坞兑换新皮肤（Feisar 免费）。手机连接后以陀螺仪倾斜转向，并用大按钮漂移。</p>
+            <p>所有赛制都在 v9.1 五条赛道中选择的一条举行：1 号是原样保留的 AURORA VERTIGO 原版赛道（32.1 km、约 95 秒、四段原版 MAGLEAP 飞坡与两座分流岛）；3 号 NEON METROPOLIS（27.7 km 棋盘街区霓虹高架）与 5 号 DUNE EMPIRE（22.0 km 六瓣回旋沙丘花环）为与最初版本完全对称的布局；2 号 CINDER CALDERA 与 4 号 VERDANT MAW 为随机生成的非对称赛道（仅 magma 沿用原版飞跃与分流岛模式，cryo 为四道能量闸与 30+ 方向箭头）。当前赛道：<b>${escapeHtml(activeTrack.name)} · ${escapeHtml(activeTrack.nameZh || '')}</b>${activeTrack.mechanicZh ? `（机制：${escapeHtml(activeTrack.mechanicZh)}${activeTrack.mechanicEn ? ' · ' + escapeHtml(activeTrack.mechanicEn) : ''}）` : ''}。${escapeHtml(activeTrack.tagline || '')} 每条赛道的三种赛制各自按完赛总用时评定 0–3 星（每赛道满星 9★，五条赛道共 45★），积攒星星可在选船坞兑换新飞艇（Feisar 免费，其余 4 / 8 / 13 / 19 ★ 逐艘递增）。三种赛制的排行榜按赛道独立统计，均按完赛总用时从短到长排名。手机连接后以陀螺仪倾斜转向，并用大按钮漂移。</p>
           </div>
-          <div class="track-tag" style="--accent:${escapeHtml(activeTrack.accent)}"><b>TRACK 0${Number(activeTrack.order) || 1} · ${escapeHtml(activeTrack.name)}</b><span>${escapeHtml(activeTrack.nameZh || '')} · ${escapeHtml(activeTrack.subtitle || '')}</span></div>
+          <div class="track-tag" style="--accent:${escapeHtml(activeTrack.accent)}"><b>TRACK 0${Number(activeTrack.order) || 1} · ${escapeHtml(activeTrack.name)}</b><span>${escapeHtml(activeTrack.nameZh || '')} · ${escapeHtml(activeTrack.subtitle || '')}</span>${activeTrack.mechanicZh ? `<em>机制 · ${escapeHtml(activeTrack.mechanicZh)}</em>` : ''}</div>
         </section>
         ${trackButtons}
         <section class="mode-grid" aria-label="竞速赛制">${cards}</section>
         <section id="shipDock" class="ship-dock" aria-label="选择飞船">${this._shipDockHtml(this._lobbyShipId)}</section>
-        <div class="boards-head"><h3>赛道荣誉榜</h3><span>每个账号仅展示个人最佳 · 数据来自后端 /api/leaderboard</span></div>
-        <section class="boards-grid" aria-label="各赛制排行榜">${boards}</section>
+        <div class="boards-head">
+          <h3>赛道荣誉榜</h3>
+          <span>先选地图，再查看该赛道三种赛制各自的独立用时榜 · 每位玩家仅显示个人最佳 · 按用时从短到长排名</span>
+        </div>
+        <section class="board-picker" id="boardTabs" role="tablist" aria-label="选择排行榜地图">${boardTabsHtml}</section>
+        <div class="board-current" id="boardCurrent"><b>TRACK 0${Number(boardTracks.find((t) => t.id === initialBoardTrack)?.order) || 1} · ${escapeHtml((boardTracks.find((t) => t.id === initialBoardTrack) || activeTrack).name)}</b><span>${escapeHtml((boardTracks.find((t) => t.id === initialBoardTrack) || activeTrack).nameZh || '')} · 单圈冲刺 / 三圈正赛 / 极速大奖赛 独立榜单</span></div>
+        <section class="boards-grid" id="boardsGrid" aria-label="该赛道各赛制排行榜">${boardsFor(initialBoardTrack)}</section>
         <footer class="lobby-foot">
           <span>HEXRUSH · 课程演示项目 · 引擎：HexGL by Thibaut “BKcore” Despoulain</span>
-          <span id="lobby-build">3 FORMATS · 4 SHORTCUTS · PC + GYRO PHONE</span>
+          <span id="lobby-build">5 TRACKS · 3 FORMATS · 45 STARS · PC + GYRO PHONE</span>
         </footer>
       </div>`);
     this.screenRoot.querySelectorAll('[data-mode]').forEach((el) => {
@@ -374,6 +452,27 @@ export class UI {
         if (typeof onTrack === 'function' && el.dataset.track !== activeTrack.id) onTrack(el.dataset.track);
       });
     });
+    // 排行榜地图切换：只重绘该赛道的三张榜单（数据已在首屏按 5 赛道 × 3 赛制拉取到 leaderboards）
+    const boardTabs = this.screenRoot.querySelector('#boardTabs');
+    const boardGrid = this.screenRoot.querySelector('#boardsGrid');
+    const boardCurrent = this.screenRoot.querySelector('#boardCurrent');
+    if (boardTabs && boardGrid) {
+      boardTabs.addEventListener('click', (ev) => {
+        const btn = ev.target.closest ? ev.target.closest('[data-board-track]') : null;
+        if (!btn || !boardTabs.contains(btn)) return;
+        const tid = btn.dataset.boardTrack;
+        boardGrid.innerHTML = boardsFor(tid);
+        const t = boardTracks.find((x) => x.id === tid) || activeTrack;
+        if (boardCurrent) {
+          boardCurrent.innerHTML = `<b>TRACK 0${Number(t.order) || 1} · ${escapeHtml(t.name)}</b><span>${escapeHtml(t.nameZh || '')} · 单圈冲刺 / 三圈正赛 / 极速大奖赛 独立榜单</span>`;
+        }
+        boardTabs.querySelectorAll('[data-board-track]').forEach((b) => {
+          const on = b.dataset.boardTrack === tid;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-selected', String(on));
+        });
+      });
+    }
     const dock = this.screenRoot.querySelector('#shipDock');
     dock.addEventListener('click', (ev) => {
       // 先处理「兑换」按钮（未解锁皮肤详情里的 ★ 兑换）
@@ -425,6 +524,7 @@ export class UI {
           <div class="rule-row"><b>手机按键</b><span>按住右侧「推进」、左侧「刹车」或紫色「漂移」按钮。漂移时配合倾斜方向，松开后获得 mini-boost；撞墙时手机会收到撞击振动脉冲（取决于浏览器是否支持振动 API）。</span></div>
           <div class="rule-row"><b>极光回旋规则</b><span>倒计时结束计时开始。驶过蓝色氮气带会获得短时加速；三圈赛以冲过终点线的总用时排名。赛道新增霜冠天脊、极光山脊、霓虹低槽三处大落差与四条窄口近道，入口呈锐角，建议刹车或漂移切入。</span></div>
           <div class="rule-row"><b>三种赛制</b><span>单圈冲刺：1 圈新秀调校。三圈正赛：3 圈新秀调校。极速大奖赛：3 圈专业调校，更高极速与更灵敏转向。</span></div>
+          <div class="rule-row"><b>成就星星与兑换</b><span>每条赛道的单圈冲刺 / 三圈正赛 / 极速大奖赛各自按完赛总用时评 0–3 星（用时不超过对应档位即得该档），每赛道满星 9★，五条赛道合计 45★。星星可在大厅选船坞兑换飞艇：Feisar 免费，Overtone 4★、X-Star 8★、Fighter 13★、Ship 03 19★。排行榜同样按（赛道, 赛制）独立统计，先选地图再查看三种赛制各自按用时从短到长的排名。</span></div>
         </div>
         <div class="modal-actions"><button class="hr-btn primary" id="rules-close" type="button">明白，准备发车</button></div>
       </div>`);
@@ -561,16 +661,18 @@ export class UI {
   }
 
   // ------------------------------ 竞速 HUD ------------------------------
-  showHUD(mode, ship = null) {
+  showHUD(mode, ship = null, trackId = 'aurora') {
     const shipPill = ship
       ? `<span class="hud-ship-pill" style="--ship-accent:${ship.accent}">座驾 · ${escapeHtml(ship.name)}</span>`
       : '';
+    const trackPill = `<span class="hud-track-pill" id="hud-track-pill" style="--track-accent:#5ce8ff">赛道 · <b id="hud-track-name">${escapeHtml(String(trackId || 'aurora').toUpperCase())}</b><i id="hud-track-mech"></i></span>`;
     this.showScreen(`
       <div class="hud-layer">
         <span class="hud-corner tl"></span><span class="hud-corner tr"></span><span class="hud-corner bl"></span><span class="hud-corner br"></span>
         <div class="hud-brandline">
           <span class="hud-logo">HEX<em>RUSH</em></span>
           <span class="hud-mode-pill" style="--accent:${mode.accent}"><i></i>${escapeHtml(mode.label)} · ${mode.laps} 圈</span>
+          ${trackPill}
           ${shipPill}
         </div>
         <div class="hud-clock">
@@ -614,18 +716,31 @@ export class UI {
       legend: this.screenRoot.querySelector('#hud-map-legend'),
       mapCount: this.screenRoot.querySelector('#hud-map-count'),
       shipAccent: (ship && ship.accent) || '#5ce8ff',
+      trackId: String(trackId || 'aurora'),
       _legendSig: '',
     };
     const mapCanvas = this.screenRoot.querySelector('#hud-map-canvas');
     if (mapCanvas) {
-      loadTrackData().then((track) => {
-        if (!track || !this.hud || this.hud.map) return;
+      const hud = this.hud;
+      loadTrackData(hud.trackId).then((track) => {
+        if (!track || this.hud !== hud || hud.map) return;
         const canvas = this.screenRoot.querySelector('#hud-map-canvas');
         if (!canvas) return;
         try {
-          this.hud.map = new TrackMap(canvas, track, { padding: 14, labels: false });
-          this.hud.map.resize();
-        } catch (e) { this.hud.map = null; }
+          hud.map = new TrackMap(canvas, track, { padding: 14, labels: false });
+          hud.map.resize();
+        } catch (e) { hud.map = null; }
+        // Track name + signature mechanic on the HUD so the map is never anonymous.
+        const nameEl = this.screenRoot.querySelector('#hud-track-name');
+        const pill = this.screenRoot.querySelector('#hud-track-pill');
+        const mechEl = this.screenRoot.querySelector('#hud-track-mech');
+        if (nameEl) nameEl.textContent = track.name || hud.trackId.toUpperCase();
+        if (pill) pill.style.setProperty('--track-accent', track.accent || '#5ce8ff');
+        if (mechEl) {
+          const m = track.mechanics;
+          mechEl.textContent = m && m.nameZh ? m.nameZh : '';
+          mechEl.hidden = !(m && m.nameZh);
+        }
       });
     }
     this.hud.pause.onclick = () => { if (typeof this.onPause === 'function') this.onPause(); };

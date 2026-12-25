@@ -123,34 +123,44 @@ test('离线 API：注册→大厅只读接口→成绩提交→成就/商店，
     }));
     assert.equal(loginOk.status, 200);
 
-    // 大厅只读接口：排行榜为数组、个人最佳为 {best:null}、商店与成就同结构且全舰解锁
-    const board0 = await json(await fetch(`${srv.url}/api/leaderboard?mode=sprint`));
+    // 大厅只读接口：排行榜为数组、个人最佳为 {track, mode, best:null}、商店与成就同结构且全舰解锁
+    const board0 = await json(await fetch(`${srv.url}/api/leaderboard?track=aurora&mode=sprint`));
     assert.equal(board0.status, 200);
     assert.deepEqual(board0.body, []);
-    const best0 = await json(await fetch(`${srv.url}/api/best?mode=sprint`, { headers: auth }));
-    assert.deepEqual(best0.body, { mode: 'sprint', best: null, bestLapMs: null, laps: 1 });
+    const best0 = await json(await fetch(`${srv.url}/api/best?track=aurora&mode=sprint`, { headers: auth }));
+    assert.deepEqual(best0.body, { track: 'aurora', mode: 'sprint', best: null, bestLapMs: null, laps: 1 });
+    const bestDefault0 = await json(await fetch(`${srv.url}/api/best?mode=sprint`, { headers: auth }));
+    assert.deepEqual(bestDefault0.body, { track: 'aurora', mode: 'sprint', best: null, bestLapMs: null, laps: 1 },
+      '缺省 track 回退 aurora');
     const shop = await json(await fetch(`${srv.url}/api/shop`, { headers: auth }));
     assert.equal(shop.status, 200);
-    assert.equal(shop.body.totalStars, 9);
+    assert.equal(shop.body.totalStars, 45);
+    assert.equal(shop.body.trackCount, 5);
+    assert.equal(shop.body.tracks.length, 5);
+    assert.equal(shop.body.modes.length, 15);
     assert.equal(shop.body.offline, true);
-    assert.equal(shop.body.skins.find((s) => s.id === 'ship03').owned, true);
+    assert.equal(shop.body.skins.find((s) => s.id === 'ship03').owned, false, '新账号 0★ 不拥有收费飞艇');
+    assert.equal(shop.body.skins.find((s) => s.id === 'feisar').owned, true);
+    assert.equal(shop.body.skins.find((s) => s.id === 'ship03').price, 19);
     const ach = await json(await fetch(`${srv.url}/api/achievements`, { headers: auth }));
     assert.deepEqual(ach.body.skins, shop.body.skins);
 
-    // 成绩提交
+    // 成绩提交（带合法 track：neon）
     const score = await json(await fetch(`${srv.url}/api/scores`, {
       method: 'POST', headers: auth,
-      body: JSON.stringify({ mode: 'sprint', laps: 1, totalMs: 90_000, bestLapMs: 90_000, topSpeedKph: 820, boostCount: 2, collisions: 0 }),
+      body: JSON.stringify({ track: 'neon', mode: 'sprint', laps: 1, totalMs: 103_000, bestLapMs: 103_000, topSpeedKph: 820, boostCount: 2, collisions: 0 }),
     }));
     assert.equal(score.status, 200);
     assert.equal(score.body.ok, true);
-    assert.equal(score.body.stars, 3);
+    assert.equal(score.body.track, 'neon');
+    assert.equal(score.body.stars, 3, 'neon sprint 103s ≤ 104s → 3★');
     assert.equal(score.body.starsTotal, 3);
     assert.equal(score.body.balanceStars, 3);
-    assert.equal(score.body.best, 90_000);
-    assert.equal(score.body.bestTotalMs, 90_000);
+    assert.equal(score.body.best, 103_000);
+    assert.equal(score.body.bestTotalMs, 103_000);
     assert.equal(score.body.rank, 1);
-    assert.equal(score.body.pointsAwarded, 130);
+    // sprint: base 150 + (80000-103000)/1000=-23s * 2 = -46 → 104，无碰撞
+    assert.equal(score.body.pointsAwarded, 104);
 
     const scoreBad = await json(await fetch(`${srv.url}/api/scores`, {
       method: 'POST', headers: auth,
@@ -158,23 +168,69 @@ test('离线 API：注册→大厅只读接口→成绩提交→成就/商店，
     }));
     assert.equal(scoreBad.status, 400);
     assert.match(scoreBad.body.message, /totalMs/);
+    const badTrack = await json(await fetch(`${srv.url}/api/scores`, {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ track: 'luna', mode: 'sprint', totalMs: 90_000, bestLapMs: 90_000, topSpeedKph: 100, boostCount: 0, collisions: 0 }),
+    }));
+    assert.equal(badTrack.status, 400);
+    assert.match(badTrack.body.message, /非法赛道/);
 
-    const board1 = await json(await fetch(`${srv.url}/api/leaderboard?mode=sprint`));
+    // 榜单按赛道隔离：neon 有成绩，aurora 仍为空
+    const board1 = await json(await fetch(`${srv.url}/api/leaderboard?track=neon&mode=sprint`));
     assert.equal(board1.body.length, 1);
     assert.equal(board1.body[0].username, 'neo_racer');
-    assert.equal(board1.body[0].totalMs, 90_000);
-    const best1 = await json(await fetch(`${srv.url}/api/best?mode=sprint`, { headers: auth }));
-    assert.deepEqual(best1.body, { mode: 'sprint', best: 90_000, bestLapMs: 90_000, laps: 1 });
+    assert.equal(board1.body[0].track, 'neon');
+    assert.equal(board1.body[0].totalMs, 103_000);
+    const boardAurora = await json(await fetch(`${srv.url}/api/leaderboard?track=aurora&mode=sprint`));
+    assert.deepEqual(boardAurora.body, []);
+    const boardDefault = await json(await fetch(`${srv.url}/api/leaderboard?mode=sprint`));
+    assert.deepEqual(boardDefault.body, [], '缺省 track 只查 aurora');
+    const best1 = await json(await fetch(`${srv.url}/api/best?track=neon&mode=sprint`, { headers: auth }));
+    assert.deepEqual(best1.body, { track: 'neon', mode: 'sprint', best: 103_000, bestLapMs: 103_000, laps: 1 });
+    const bestAurora = await json(await fetch(`${srv.url}/api/best?track=aurora&mode=sprint`, { headers: auth }));
+    assert.equal(bestAurora.body.best, null, '个人最佳按赛道隔离');
+    // 成绩明细支持 track 过滤
+    const neonRecords = await json(await fetch(`${srv.url}/api/me/records?track=neon&mode=sprint`, { headers: auth }));
+    assert.equal(neonRecords.body.length, 1);
+    assert.equal(neonRecords.body[0].track, 'neon');
+    const auroraRecords = await json(await fetch(`${srv.url}/api/me/records?track=aurora`, { headers: auth }));
+    assert.deepEqual(auroraRecords.body, []);
     const ach2 = await json(await fetch(`${srv.url}/api/achievements`, { headers: auth }));
     assert.equal(ach2.body.earnedStars, 3);
+    const neonTrack = ach2.body.tracks.find((t) => t.track === 'neon');
+    assert.equal(neonTrack.earnedStars, 3);
+    assert.equal(ach2.body.tracks.find((t) => t.track === 'aurora').earnedStars, 0);
 
-    // 兑换：离线版已全舰拥有 → 409；免费 → 400；未知 → 404
+    // 兑换：3★ 余额不足 4★/19★ → 400；免费 → 400；未知 → 404
     const unlockOwned = await json(await fetch(`${srv.url}/api/shop/unlock`, { method: 'POST', headers: auth, body: JSON.stringify({ skinId: 'ship03' }) }));
-    assert.equal(unlockOwned.status, 409);
+    assert.equal(unlockOwned.status, 400);
+    assert.match(unlockOwned.body.message, /星星不足：兑换 Ship 03 需要 19 ★，当前可用 3 ★/);
+    const unlockOvertone = await json(await fetch(`${srv.url}/api/shop/unlock`, { method: 'POST', headers: auth, body: JSON.stringify({ skinId: 'overtone' }) }));
+    assert.equal(unlockOvertone.status, 400);
+    assert.match(unlockOvertone.body.message, /需要 4 ★，当前可用 3 ★/);
     const unlockFree = await json(await fetch(`${srv.url}/api/shop/unlock`, { method: 'POST', headers: auth, body: JSON.stringify({ skinId: 'feisar' }) }));
     assert.equal(unlockFree.status, 400);
     const unlockUnknown = await json(await fetch(`${srv.url}/api/shop/unlock`, { method: 'POST', headers: auth, body: JSON.stringify({ skinId: 'nope' }) }));
     assert.equal(unlockUnknown.status, 404);
+
+    // 再拿 3★（aurora sprint 90s）→ 共 6★ → 兑换 Overtone 4★ → 余 2★
+    const score2 = await json(await fetch(`${srv.url}/api/scores`, {
+      method: 'POST', headers: auth,
+      body: JSON.stringify({ track: 'aurora', mode: 'sprint', totalMs: 90_000, bestLapMs: 90_000, topSpeedKph: 820, boostCount: 3, collisions: 1 }),
+    }));
+    assert.equal(score2.status, 200);
+    assert.equal(score2.body.stars, 3);
+    assert.equal(score2.body.starsTotal, 6);
+    assert.equal(score2.body.balanceStars, 6);
+    const bought = await json(await fetch(`${srv.url}/api/shop/unlock`, { method: 'POST', headers: auth, body: JSON.stringify({ skinId: 'overtone' }) }));
+    assert.equal(bought.status, 200);
+    assert.equal(bought.body.skinId, 'overtone');
+    assert.equal(bought.body.price, 4);
+    assert.equal(bought.body.progress.balanceStars, 2);
+    assert.equal(bought.body.progress.spentStars, 4);
+    assert.equal(bought.body.progress.skins.find((s) => s.id === 'overtone').owned, true);
+    const boughtAgain = await json(await fetch(`${srv.url}/api/shop/unlock`, { method: 'POST', headers: auth, body: JSON.stringify({ skinId: 'overtone' }) }));
+    assert.equal(boughtAgain.status, 409);
 
     // 未注入 pairing 服务的裸 startGameServer 保持 501 降级；真实桌面版由 main.cjs 注入 pairing.cjs
     // （真实配对/局域网 HTTPS/WSS 全链路见 pair-integration.test.mjs）；未知接口 404

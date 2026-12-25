@@ -107,15 +107,15 @@ test('本地服务路由契约：离线路由保留，在线分支接代理与�
   assert.match(server, /mode: 'offline'/);
 });
 
-test('客户端适配：离线模式才默认 Ship 03/全舰开放，在线模式按后端商店与服务器运行', () => {
+test('客户端适配：v9.1 离线与在线统一按星星商店解锁飞艇，新账号默认 Feisar；在线接口按服务器模式隔离', () => {
   const mainJs = read(path.join(repoRoot, 'client', 'src', 'main.js'));
-  assert.match(mainJs, /const rt = desktopRuntime\(\);/);
-  assert.match(mainJs, /const offlineDesktop = !!\(rt && rt\.mode === 'offline'\);/);
-  assert.match(mainJs, /const fallback = offlineDesktop \? 'ship03' : 'feisar';/);
+  assert.match(mainJs, /const fallback = 'feisar';/);
+  assert.doesNotMatch(mainJs, /offlineDesktop \? 'ship03' : 'feisar'/);
   const uiJs = read(path.join(repoRoot, 'client', 'src', 'ui', 'ui.js'));
+  assert.match(uiJs, /<span class="ship-dock-note">Feisar 免费 · 其余皮肤用成就星星兑换 · 五艘飞船操控与物理完全一致<\/span>/);
+  assert.doesNotMatch(uiJs, /独立离线版全舰开放/);
+  assert.doesNotMatch(uiJs, /独立离线版 · 默认解锁/);
   assert.match(uiJs, /const desktopStandalone = desktopMode\(\) === 'offline';/);
-  assert.match(uiJs, /desktopStandalone \? 'Feisar 免费 · 独立离线版全舰开放 · 五艘飞船操控与物理完全一致' : 'Feisar 免费 · 其余皮肤用成就星星兑换 · 五艘飞船操控与物理完全一致'/);
-  assert.match(uiJs, /st\.owned && st\.pricePaid === 0 && desktopStandalone \? '独立离线版 · 默认解锁'/);
   const configJs = read(path.join(repoRoot, 'client', 'src', 'config.js'));
   assert.match(configJs, /export function desktopRuntime\(\)/);
   assert.match(configJs, /if \(rt && rt\.mode === 'online' && rt\.wsBase\)/);

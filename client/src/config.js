@@ -12,7 +12,7 @@ export const CONFIG = {
       code: 'SPRINT',
       label: '单圈冲刺',
       en: 'ONE-LAP SPRINT',
-      desc: '极光回旋一圈定胜负。新秀调校，先熟悉霜冠天脊的高低落差，再试着用 Space / 手机漂移切入窄口近道。',
+      desc: '一圈定胜负。新秀调校：1 号原版 AURORA VERTIGO 极光回旋为 32.1 km 初代深空天轨（两座分流岛 + 四段原版 MAGLEAP 飞坡）；3 号 NEON METROPOLIS 霓虹都会（棋盘街区高架）与 5 号 DUNE EMPIRE 流金沙海（六瓣回旋沙丘花环）为完全对称的初版布局；2 号 CINDER CALDERA 赤焰火山与 4 号 VERDANT MAW 幽林秘境为随机生成的非对称赛道（2 号沿用原版飞跃与分流岛模式）。',
       laps: 1,
       difficulty: 0,
       tune: '新秀调校',
@@ -22,7 +22,7 @@ export const CONFIG = {
       code: 'CIRCUIT',
       label: '三圈正赛',
       en: 'THREE-LAP CIRCUIT',
-      desc: '三圈计时赛。新秀调校，四条近道分别以青、橙、紫、绿桥面标记；入口窄且角度刁钻，漂移攒满后松开可换取 mini-boost。',
+      desc: '三圈计时赛。新秀调校：四段 MAGLEAP 飞坡可选冲坡或走两侧宽车道；1 号原版 AURORA VERTIGO 与沿用原版障碍模式的 2 号 CINDER CALDERA 以两座分流岛为障碍；3 号 NEON METROPOLIS、4 号 VERDANT MAW、5 号 DUNE EMPIRE 以四道能量闸/岩闸封住跳台走廊；漂移攒满后松开可换取 mini-boost。',
       laps: 3,
       difficulty: 0,
       tune: '新秀调校',
@@ -32,7 +32,7 @@ export const CONFIG = {
       code: 'GRAND PRIX',
       label: '极速大奖赛',
       en: 'GRAND PRIX · PRO TUNE',
-      desc: '三圈专业调校：极速更高、漂移转向更敏捷、护盾损伤更低。适合已经把每条高难近道和坡顶线路记熟的车手。',
+      desc: '三圈专业调校：极速更高、漂移转向更敏捷、护盾损伤更低。适合已经把五条赛道的标志玩法、四段飞跃与坡顶线路记熟的车手。',
       laps: 3,
       difficulty: 1,
       tune: '专业调校',
@@ -96,14 +96,57 @@ export function getModeConfig(key) {
   return CONFIG.modes[key] || CONFIG.modes.circuit;
 }
 
-// v8 五条未来赛道（与 client/public/hexgl/data/arena-tracks.json 同源）。
-// 所有赛制共享同一赛道选择：?track=aurora|magma|neon|cryo|solar 或大厅切换。
+// v9.1 五条赛道（与 client/public/hexgl/data/arena-tracks.json / tracks-index.json 同源）。
+// 1 号 = v7.6 备份原样导入的原始 AURORA VERTIGO（极光回旋，legacy 管线）；
+// 3 号 NEON METROPOLIS（grid 棋盘街区）与 5 号 DUNE EMPIRE（rose 六瓣花环）为与最初版本完全对称的布局；
+// 2 号 CINDER CALDERA 与 4 号 VERDANT MAW 为固定种子随机生成的非对称赛道（种子 20261226 仅 magma 沿用
+// 原版飞跃与分流岛障碍模式）。所有赛制共享同一赛道选择：?track=aurora|magma|neon|cryo|solar。
 export const TRACKS = Object.freeze([
-  { id: 'aurora', order: 1, name: 'AURORA VEIL', nameZh: '极光回旋', subtitle: '冰蓝极光 · 双螺旋三层极光高架', tagline: '双层极光涡旋立体高架：外旋臂从 90 谷底盘旋爬升到 732 高空的极光平台，外环发卡折返后沿内旋臂俯冲回落（落差 642、最大坡度 16%）；四座能量闸只封住跳台走廊，可冲坡飞跃，也可从两侧宽车道直接绕行。', accent: '#37e6ff', accent2: '#7b6cff', accent3: '#53ffc8', lapKm: 27.5, lapSec: 82, jumps: 4, arrows: 34 },
-  { id: 'magma', order: 2, name: 'MAGMA RIFT', nameZh: '熔核裂谷', subtitle: '熔岩赤橙 · 七刃旋涡熔岩阶地', tagline: '七刃熔核星环在旋涡力场中拧成逆时针旋臂，并在 90–610 的熔岩阶地间四起四落（落差 520、最大坡度 16%）；外刺直道与深陷折角连续交替，四座熔岩闸可飞跃亦可绕行。', accent: '#ff6a2a', accent2: '#ffc24d', accent3: '#ff3b3b', lapKm: 21.0, lapSec: 89, jumps: 4, arrows: 36 },
-  { id: 'neon', order: 3, name: 'NEON DISTRICT', nameZh: '霓虹街区', subtitle: '紫粉霓虹 · 旋涡街区多层高架', tagline: '八条霓虹大道由直角街口串联并被旋涡力场整体扭转，高架在 90–401 的霓虹街区上空连续起伏六段（落差 311、最大坡度 16%），三处街块绕行凸角构成连续减速弯，四道激光闸可飞跃亦可绕行。', accent: '#ff3bd4', accent2: '#7c4dff', accent3: '#27e0ff', lapKm: 22.7, lapSec: 93, jumps: 4, arrows: 39 },
-  { id: 'cryo', order: 4, name: 'CRYO CRESCENT', nameZh: '霜晶新月', subtitle: '翠晶碧绿 · 五瓣旋涡晶花天梯', tagline: '五瓣霜晶旋花在 90–544 的晶脉上扭转内卷（落差 454、五峰五谷、最大坡度 16%）：花心半径最小、节奏最密，外瓣在峰谷之间连续爬升俯冲，四道晶闸可飞跃亦可绕行。', accent: '#2dffb0', accent2: '#22c7ff', accent3: '#b6ffe8', lapKm: 22.5, lapSec: 81, jumps: 4, arrows: 35 },
-  { id: 'solar', order: 5, name: 'SOLAR PORT', nameZh: '金曜星港', subtitle: '鎏金琥珀 · 旋涡星港轨道天梯', tagline: '八臂对接星港环道在旋涡力场中缓缓扭转，沿 90–399 的七层轨道层叠升降（落差 309、最大坡度 16%）：齿环外环与径向泊位长臂交错起伏，臂端 180° 发卡折返，四道轨道闸可飞跃亦可绕行。', accent: '#ffc247', accent2: '#ff8a2b', accent3: '#fff0b0', lapKm: 20.8, lapSec: 100, jumps: 4, arrows: 38 },
+    {
+    id: 'aurora', order: 1, name: 'AURORA VERTIGO', nameZh: '极光回旋',
+    subtitle: '初代经典 · 极光回旋深空天轨（原版）',
+    tagline: 'v7 原始赛道原样还原：32.1 km 旧地形与高程、原始出生点、三处初代检查点、起步区两座琥珀分流岛，以及四段原版 MAGLEAP 磁跃飞坡（极地 / 极光 / 泰坦 / 天顶）与落点靶环；碰撞图、高度图与旧版深空场景未做任何改动。',
+    accent: '#37e6ff', accent2: '#7b6cff', accent3: '#53ffc8',
+    lapKm: 32.1, lapSec: 95.3, jumps: 4, arrows: 0,
+    mechanicId: 'classic_sector', mechanicKind: 'legacy', mechanicZh: '初代回旋', mechanicEn: 'AURORA VERTIGO',
+    mechanicDesc: '原始极光回旋原样运行：32.1 km 旧地形、原始出生点、三处检查点、两座分流岛障碍与四段 MAGLEAP 磁跃飞坡（极地/极光/泰坦/天顶），不叠加任何新版道具。',
+  },
+    {
+    id: 'magma', order: 2, name: 'CINDER CALDERA', nameZh: '赤焰火山',
+    subtitle: '火山熔岩 · 随机生成玄武岩环道（原版飞跃/分流岛模式）',
+    tagline: '由随机种子生成的火山口环道：非对称弯序穿过 90–612 的熔岩阶地（最大坡度 16%），没有任何规则的放射或镜像图形。本条沿用原始极光回旋的飞跃与障碍模式——四段 MAGLEAP 飞坡按原版的站位比例、弧高（160 / 140 / 125 / 100）与落点跨度排布，起步区左、右各设一座琥珀分流岛（原版胶囊剖面），不再立能量闸；六条熔岩喷流加速带保持不变（四段飞坡前各一条 + 两条长直道）。',
+    accent: '#ff5a1f', accent2: '#ffb03a', accent3: '#ff2e1a',
+    lapKm: 21.5, lapSec: 87.7, jumps: 4, arrows: 34,
+    mechanicId: 'thermal_vents', mechanicKind: 'boostPads', mechanicZh: '熔岩喷流', mechanicEn: 'THERMAL VENTS',
+    mechanicDesc: '六条熔岩喷流加速带：踩中即获得短暂超频推进（+0.9 档、1.2 秒），每条喷流冷却 2 秒；四段飞跃前各有一条，另两条藏在长直道内侧线。',
+  },
+    {
+    id: 'neon', order: 3, name: 'NEON METROPOLIS', nameZh: '霓虹都会',
+    subtitle: '赛博雨夜 · 棋盘街区霓虹高架',
+    tagline: '雨夜赛博都会的八条双向大道被四处街块凸角切成交替直角减速弯，高架在 90–488 的楼宇间六次起落（落差 398、最大坡度 16%）。八趟往返的棋盘网格完全对称，还原最初版本的霓虹高架布局；三座霓虹检查点门即脉冲门：每次干净穿过检查点都会触发 1.3 秒脉冲超频，把直线速度带进下一个街口；四道激光闸可飞跃亦可绕行。',
+    accent: '#ff2e88', accent2: '#18e0ff', accent3: '#ffe14d',
+    lapKm: 27.7, lapSec: 109.8, jumps: 4, arrows: 39,
+    mechanicId: 'checkpoint_pulse', mechanicKind: 'pulseGates', mechanicZh: '检查点脉冲', mechanicEn: 'PULSE GATES',
+    mechanicDesc: '三座检查点门同时是脉冲门：向前穿过任一检查点即获得 +0.85 档、1.3 秒脉冲超频；同一扇门每圈只触发一次。',
+  },
+    {
+    id: 'cryo', order: 4, name: 'VERDANT MAW', nameZh: '幽林秘境',
+    subtitle: '萤光森林 · 随机生成林间环道',
+    tagline: '由随机种子生成的林间环道：非对称弯序在古树巨根之间盘绕（90–385、落差约 295、最大坡度 16%），没有固定花环或对称瓣形。这里是漂移者的主场：漂移充能速度提升 70%、起漂门槛降低，松手 mini-boost 来得更快；四段 MAGLEAP 飞坡与四道藤蔓能量闸仍可飞越亦可走两侧宽车道。',
+    accent: '#58e07a', accent2: '#f2c14e', accent3: '#9bff6a',
+    lapKm: 21.0, lapSec: 94.4, jumps: 4, arrows: 34,
+    mechanicId: 'drift_overcharge', mechanicKind: 'driftOvercharge', mechanicZh: '藤脉回流', mechanicEn: 'DRIFT OVERCHARGE',
+    mechanicDesc: '森林赛道的漂移充能速率由 0.020 提升到 0.034（×1.7），起漂门槛由 0.30 降到 0.24：更短的漂移即可换来 mini-boost，但基础极速与其他赛道一致。',
+  },
+    {
+    id: 'solar', order: 5, name: 'DUNE EMPIRE', nameZh: '流金沙海',
+    subtitle: '烈日沙海 · 六瓣回旋沙丘花环',
+    tagline: '六瓣回旋沙丘花环在烈日下舒展：每瓣外缘扫上沙丘脊线，瓣间深谷回落到 90 沙谷，风蚀旋剪把六条花瓣扭成螺旋沙纹（落差约 365、最大坡度 16%），完全对称还原最初版本的花环布局，是全场平均速度最高的赛道。六个流沙陷坑埋在每瓣急弯外侧的宽线上——贴内线走可完全避开，贪宽线则会被每秒 1.6 档地拖慢；四道岩闸可飞跃亦可绕行。',
+    accent: '#ffb347', accent2: '#2ec4b6', accent3: '#ffe08a',
+    lapKm: 22.0, lapSec: 85.3, jumps: 4, arrows: 31,
+    mechanicId: 'sand_pits', mechanicKind: 'hazards', mechanicZh: '流沙陷坑', mechanicEn: 'SAND PITS',
+    mechanicDesc: '六个流沙陷坑（80×20 世界单位）位于急弯外侧的宽线上：驶入后每帧被拖慢 1.6 档/秒（最低保留 0.35 档），贴内线过弯可完全避开。',
+  },
 ]);
 export const DEFAULT_TRACK_ID = 'aurora';
 

@@ -191,11 +191,27 @@ function buildOnlineState() {
       gatewayUrl: input.gatewayUrl,
       caFile,
       appVersion: APP_VERSION,
+      probeTimeoutMs: 2500,
     });
     return { proxy, error: proxy.caError || null };
   } catch (e) {
     return { proxy: null, error: e && e.message ? e.message : String(e) };
   }
+}
+
+/**
+ * 启动/切换运行时解析联机状态：在线地址已配置但服务器不可达时快速降级为离线单机（保留 onlineError 说明）。
+ * 否则页面会带着旧登录态等待一串代理请求逐个超时（旧实现可达 60 秒以上），表现为窗口长时间黑屏。
+ */
+async function resolveOnlineState() {
+  const state = buildOnlineState();
+  if (state.error) console.warn('[hexrush-desktop] 联机配置提示:', state.error);
+  if (!state.proxy) return state;
+  const probed = await state.proxy.probe();
+  if (probed.ok) return state;
+  console.warn(`[hexrush-desktop] 联机服务器不可达，已降级为离线模式：${probed.message}`);
+  try { state.proxy.close(); } catch (e) { /* noop */ }
+  return { proxy: null, error: `联机服务器不可达：${probed.message}` };
 }
 
 function makeRuntime(proxy, error) {
@@ -408,8 +424,7 @@ async function restartRuntime() {
       try { await old.close(); } catch (e) { /* noop */ }
       await new Promise((r) => setTimeout(r, 120));
     }
-    const state = buildOnlineState();
-    if (state.error) console.warn('[hexrush-desktop] 联机配置提示:', state.error);
+    const state = await resolveOnlineState();
     const offline = !state.proxy;
     await ensurePairing(offline);
     gameServer = await startLocalServer(state.proxy, state.error, offline ? pairingFacade() : null);
@@ -559,10 +574,15 @@ function createWindow() {
 }
 
 async function startLocalServer(onlineProxy, onlineError, pairingFacade = null) {
+  // 手机手柄配对服务固定占用 17862（HTTPS）/ 17863（首次引导）；本地页面服务端口顺延时必须避开，
+  // 否则页面会落到 TLS 端口上被挂起，表现为窗口一直空白（v9.0.1 修复）。
+  const reserved = new Set([DEFAULT_PAIR_HTTPS_PORT, DEFAULT_PAIR_SETUP_PORT]);
   const candidates = [];
-  if (Number.isInteger(settings.serverPort) && settings.serverPort > 0) candidates.push(settings.serverPort);
+  if (Number.isInteger(settings.serverPort) && settings.serverPort > 0 && !reserved.has(settings.serverPort)) {
+    candidates.push(settings.serverPort);
+  }
   for (let p = DEFAULT_PORT; p <= DEFAULT_PORT + PORT_SCAN; p++) {
-    if (!candidates.includes(p)) candidates.push(p);
+    if (!reserved.has(p) && !candidates.includes(p)) candidates.push(p);
   }
   let lastError = null;
   for (const port of candidates) {
@@ -595,14 +615,14 @@ async function boot() {
   loadSettings();
   loadCli();
   try {
-    store = createStore({ file: profileFile(), trackCount: 1 });
+    // v9.1：星星按五条赛道 × 三赛制评估，赛道集合固定由 offline-store 的 TRACK_CATALOG 决定
+    store = createStore({ file: profileFile() });
   } catch (e) {
     dialog.showErrorBox('HexRush 启动失败', `${e.message || e}\n\n请确认存档目录可写后重试。`);
     app.quit();
     return;
   }
-  const state = buildOnlineState();
-  if (state.error) console.warn('[hexrush-desktop] 联机配置提示:', state.error);
+  const state = await resolveOnlineState();
   const offline = !state.proxy;
   await ensurePairing(offline);
   try {

@@ -33,9 +33,10 @@ public class GameController {
     }
 
     @GetMapping("/leaderboard")
-    public List<Map<String, Object>> leaderboard(@RequestParam(required = false) String mode,
+    public List<Map<String, Object>> leaderboard(@RequestParam(required = false) String track,
+                                                 @RequestParam(required = false) String mode,
                                                  @RequestParam(defaultValue = "20") int limit) {
-        return gameService.leaderboard(mode, limit).stream().map(r -> {
+        return gameService.leaderboard(track, mode, limit).stream().map(r -> {
             // 排行榜按契约额外带 username/nickname，避免前端只能显示 userId
             User u = userRepository.findById(r.getUserId()).orElse(null);
             Map<String, Object> row = new LinkedHashMap<>();
@@ -43,6 +44,7 @@ public class GameController {
             row.put("userId", r.getUserId());
             row.put("username", u == null ? null : u.getUsername());
             row.put("nickname", u == null ? null : u.getNickname());
+            row.put("track", r.getTrack());
             row.put("mode", r.getMode());
             row.put("totalMs", r.getTotalMs());
             row.put("bestLapMs", r.getBestLapMs());
@@ -57,26 +59,30 @@ public class GameController {
 
     @GetMapping("/me/records")
     public List<RaceRecord> myRecords(HttpServletRequest request,
+                                      @RequestParam(required = false) String track,
                                       @RequestParam(required = false) String mode,
                                       @RequestParam(defaultValue = "20") int limit) {
         User user = authService.requireUser(request);
-        return gameService.myRecords(user, mode, limit);
+        return gameService.myRecords(user, track, mode, limit);
     }
 
     /**
      * 个人最佳（前端 /api/best 调用）：best 为最小完赛总用时 totalMs，附最快单圈。
-     * 无记录时 best / bestLapMs 均为 null，供大厅显示占位符。
+     * 无记录时 best / bestLapMs 均为 null，供大厅显示占位符；track 缺省为 aurora。
      */
     @GetMapping("/best")
     public Map<String, Object> best(HttpServletRequest request,
+                                    @RequestParam(required = false) String track,
                                     @RequestParam String mode) {
         User user = authService.requireUser(request);
+        String trackId = TrackCatalog.resolve(track);
         if (!GameService.MODES.containsKey(mode)) {
             throw ApiException.badRequest("非法竞速赛制: " + mode);
         }
         try {
-            RaceRecord record = gameService.personalBest(user.getId(), mode);
+            RaceRecord record = gameService.personalBest(user.getId(), trackId, mode);
             Map<String, Object> result = new LinkedHashMap<>();
+            result.put("track", trackId);
             result.put("mode", mode);
             result.put("best", record.getTotalMs());
             result.put("bestLapMs", record.getBestLapMs());
@@ -85,6 +91,7 @@ public class GameController {
         } catch (ApiException e) {
             // 暂无最佳成绩：Map.of 不接受 null 值，使用可变 Map。
             Map<String, Object> empty = new LinkedHashMap<>();
+            empty.put("track", trackId);
             empty.put("mode", mode);
             empty.put("best", null);
             empty.put("bestLapMs", null);
@@ -94,10 +101,10 @@ public class GameController {
     }
 
     /**
-     * v7.2：单机成绩 REST 提交（登录态即可，不依赖手机/WebSocket 网关）。
-     * 请求体为 ScoreSubmission 契约：{mode, laps?, totalMs, bestLapMs, topSpeedKph, boostCount, collisions}，
-     * 其中 laps 仅为兼容旧客户端而接收，服务端按赛制确定圈数、不信任客户端上报。
-     * 响应含排行榜名次、车队积分与本场/累计/可用成就星星。
+     * v9.1：单机成绩 REST 提交（登录态即可，不依赖手机/WebSocket 网关）。
+     * 请求体为 ScoreSubmission 契约：{track?, mode, laps?, totalMs, bestLapMs, topSpeedKph, boostCount, collisions}，
+     * track 缺省为 aurora（兼容旧客户端）；laps 仅为兼容旧客户端而接收，服务端按赛制确定圈数、不信任客户端上报。
+     * 响应含归一化后的 track/mode、排行榜名次、车队积分与本场/累计/可用成就星星。
      */
     @PostMapping("/scores")
     public Map<String, Object> submitScore(HttpServletRequest request,
@@ -106,6 +113,8 @@ public class GameController {
         if (body == null) {
             throw ApiException.badRequest("请求体不能为空");
         }
+        Object rawTrack = body.get("track");
+        String track = rawTrack == null ? null : String.valueOf(rawTrack);
         Object rawMode = body.get("mode");
         String mode = rawMode == null ? null : String.valueOf(rawMode);
         long totalMs = longField(body, "totalMs");
@@ -115,11 +124,12 @@ public class GameController {
         int collisions = intField(body, "collisions");
 
         GameService.SubmitResult result = gameService.submitScore(
-                user, mode, totalMs, bestLapMs, topSpeedKph, boostCount, collisions);
+                user, track, mode, totalMs, bestLapMs, topSpeedKph, boostCount, collisions);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("recordId", result.recordId());
+        out.put("track", result.track());
         out.put("mode", mode);
         out.put("stars", result.stars());
         out.put("starsTotal", result.starsTotal());

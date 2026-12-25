@@ -1,7 +1,8 @@
 // 竞速领域纯函数：把 HexGL 的完赛遥测整理成后端 ScoreSubmission 契约。
 // 不依赖 DOM，可直接由 Node 测试。
 
-export function buildScorePayload(modeKey, mode, result) {
+// v9.1：成绩 payload 携带赛道 track（缺省 aurora），后端按 (track, mode) 写入并独立评星/排行。
+export function buildScorePayload(modeKey, mode, result, trackId = 'aurora') {
   if (!result || result.finished === false) return null;
   const lapTimes = Array.isArray(result.lapTimesMs)
     ? result.lapTimesMs.map((v) => Math.max(0, Math.round(Number(v) || 0)))
@@ -9,6 +10,7 @@ export function buildScorePayload(modeKey, mode, result) {
   const totalMs = Math.max(0, Math.round(Number(result.totalMs) || 0));
   const fastest = lapTimes.length ? Math.min(...lapTimes) : Number(result.bestLapMs) || 0;
   return {
+    track: String(trackId || 'aurora').trim().toLowerCase() || 'aurora',
     mode: modeKey,
     laps: mode.laps,
     totalMs,

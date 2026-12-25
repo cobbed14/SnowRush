@@ -343,6 +343,7 @@ public class GatewayHandler extends SimpleChannelInboundHandler<WebSocketFrame> 
             }
             long userId = Long.parseLong(jwtService.parse(token).getSubject());
             var user = authService.requireUserById(userId);
+            String track = node.path("track").asText(null);
             String mode = node.path("mode").asText(null);
             long totalMs = node.path("totalMs").asLong(-1);
             long bestLapMs = node.path("bestLapMs").asLong(-1);
@@ -350,11 +351,13 @@ public class GatewayHandler extends SimpleChannelInboundHandler<WebSocketFrame> 
             int boostCount = node.path("boostCount").asInt(-1);
             int collisions = node.path("collisions").asInt(-1);
 
-            var result = gameService.submitScore(user, mode, totalMs, bestLapMs,
+            var result = gameService.submitScore(user, track, mode, totalMs, bestLapMs,
                     topSpeedKph, boostCount, collisions);
             Map<String, Object> ack = new LinkedHashMap<>();
             ack.put("type", "score_ack");
             ack.put("recordId", result.recordId());
+            ack.put("track", result.track());
+            ack.put("mode", mode);
             ack.put("best", result.bestTotalMs());
             ack.put("bestTotalMs", result.bestTotalMs());
             ack.put("bestLapMs", result.bestLapMs());

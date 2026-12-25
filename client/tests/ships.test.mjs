@@ -403,7 +403,8 @@ test('引擎接线：五艘飞船可从单人/联机入口传入 HexGL 并在对
   const ui = read(CLIENT, 'src', 'ui', 'ui.js');
   assert.match(ui, /_shipDockHtml/);
   assert.match(ui, /data-ship="\$\{s\.id\}"/);
-  assert.match(ui, /showHUD\(mode, ship = null\)/);
+  assert.match(ui, /showHUD\(mode, ship = null, trackId = 'aurora'\)/, 'HUD 必须接收 trackId，小地图才不会串图');
+  assert.match(mainJs, /showHUD\(this\.mode, getShip\(this\.shipId\), this\.trackId\)/, '发车时把当前赛道传给 HUD');
 
   const app = read(CLIENT, 'public', 'arena', 'js', 'app.js');
   assert.match(app, /_renderShipPicker\(\)/);

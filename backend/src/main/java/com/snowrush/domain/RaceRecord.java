@@ -4,11 +4,13 @@ import java.time.LocalDateTime;
 
 /**
  * 一场完赛的 HexGL 竞速记录。
+ * v9.1 起每条成绩归属一条赛道（track）与一个赛制（mode）：排行榜与星级均按 (track, mode) 独立统计。
  * 排行榜按 total_ms 升序；最快单圈、极速、氮气带次数与碰撞次数用于结算展示。
  */
 public class RaceRecord {
     private Long id;
     private Long userId;
+    private String track;
     private String mode;
     private long totalMs;
     private long bestLapMs;
@@ -22,6 +24,8 @@ public class RaceRecord {
     public void setId(Long id) { this.id = id; }
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
+    public String getTrack() { return track; }
+    public void setTrack(String track) { this.track = track; }
     public String getMode() { return mode; }
     public void setMode(String mode) { this.mode = mode; }
     public long getTotalMs() { return totalMs; }

@@ -43,6 +43,16 @@
   ns.theme = theme;
   root.HEXRUSH_TRACK_ID = trackId;
   root.HEXRUSH_ACTIVE_TRACK = pack;
+  // v9 circuit 01: the original v7 AURORA VERTIGO runs the untouched legacy
+  // engine pipeline (original collision-aurora.png + height-wide.png, runtime
+  // MAGLEAP ramps, lane dividers, deep-space dressing). Do NOT publish pack
+  // overrides or legacy data adapters for it: aurora-vertigo.js / aurora-v7.js /
+  // aurora-jumps.js stay in charge, exactly like the v7.6 build.
+  ns.legacyRuntime = (pack.legacy && pack.legacy.runtime === 'legacy-v7-pipeline') ? 'legacy-v7-pipeline' : null;
+  if (ns.legacyRuntime) {
+    ns.legacy = true;
+    return;
+  }
   // Cityscape.load() reads these instead of the legacy Aurora maps.
   root.HEXRUSH_PHYSICS_URLS = { collision: pack.collisionUrl, height: pack.heightUrl };
 
@@ -72,9 +82,10 @@
     return {
       version: 8, name: p.name, trackId: p.id, stationCount: p.checkpoints.length,
       start: p.start, finish: p.finish, checkpoints: p.checkpoints,
-      // Legacy lane-island roadworks would misinterpret the new bulwark schema;
-      // the v8 trackpack module renders these barriers itself.
-      barriers: [], grid: p.grid
+      // v8 bulwark walls are rendered by this module (pack.barriers), while the
+      // original-pattern circuits publish their v7 lane dividers here so
+      // hexrush-roadworks.js draws the very same capsule islands as v7 aurora.
+      barriers: (p.dividers || []).slice(), grid: p.grid
     };
   }
 
@@ -84,7 +95,8 @@
       version: 8, name: 'MAGLEAP', subtitle: p.name, trackId: p.id, prebaked: true,
       note: 'Pre-baked kicker ramps + energy bulwarks; no runtime repaint.',
       ramp: {
-        length: 64, halfWidth: 17, rise: 12, landingInset: 28, lipScan: 55,
+        length: 64, halfWidth: p.jumps && p.jumps.pattern === 'legacy' ? 15 : 17, rise: 12,
+        landingInset: 28, lipScan: 55,
         minLaunchSpeed: cfg.minLaunchSpeed, cruiseSpeed: cfg.cruiseSpeed,
         minFlightFrames: cfg.minFlightFrames, maxFlightFrames: cfg.maxFlightFrames
       },
@@ -257,6 +269,132 @@
       g.strokeStyle = rgba(th.edge, 0.16); g.lineWidth = 2.2;
       for (i = 0; i < 4; i++) {
         g.beginPath(); g.arc(W / 2, H * 0.25 + i * H * 0.25, 120 + i * 28, 0.2, Math.PI - 0.2); g.stroke();
+      }
+    } else if (th.pattern === 'basalt') {
+      // v9 CINDER CALDERA: cooled lava crust — jagged glowing fissures between charred plates.
+      for (i = 0; i < 30; i++) {
+        var bsx = rnd() * W, bsy = rnd() * H, bsegs = 4 + Math.floor(rnd() * 3), bhot = i % 3 === 0;
+        g.strokeStyle = bhot ? rgba(th.warn, 0.52) : rgba(th.secondary, 0.36);
+        g.shadowColor = hex(th.accent); g.shadowBlur = bhot ? 16 : 9;
+        g.lineWidth = bhot ? 2.0 + rnd() * 2.2 : 1.0 + rnd() * 1.6;
+        g.lineJoin = 'miter';
+        for (wrap = -H; wrap <= H; wrap += H) {
+          g.beginPath(); g.moveTo(bsx, bsy + wrap);
+          var bjx = bsx, bjy = bsy + wrap;
+          for (var bg = 0; bg < bsegs; bg++) {
+            bjx = clamp(bjx + (rnd() - 0.5) * 96, 4, W - 4);
+            bjy += (rnd() - 0.35) * 84;
+            g.lineTo(bjx, bjy);
+          }
+          g.stroke();
+        }
+      }
+      g.shadowBlur = 0;
+      // Charred crust plates with ember-lit rims.
+      for (i = 0; i < 28; i++) {
+        var bpx = rnd() * W, bpy = rnd() * H, bpw = 34 + rnd() * 70, bph = 26 + rnd() * 54, bsk = (rnd() - 0.5) * 30;
+        for (wrap = -H; wrap <= H; wrap += H) {
+          g.beginPath();
+          g.moveTo(bpx - bpw * 0.5, bpy + wrap);
+          g.lineTo(bpx + bpw * 0.5, bpy + wrap + bsk * 0.3);
+          g.lineTo(bpx + bpw * 0.5 - bsk, bpy + wrap + bph);
+          g.lineTo(bpx - bpw * 0.5, bpy + wrap + bph - bsk * 0.2);
+          g.closePath();
+          g.fillStyle = 'rgba(8,4,3,' + (0.22 + rnd() * 0.24) + ')'; g.fill();
+          g.strokeStyle = rgba(th.primary, 0.20); g.lineWidth = 1.2; g.stroke();
+        }
+      }
+      for (i = 0; i < 70; i++) {
+        g.fillStyle = rgba(i % 4 === 0 ? th.warn : th.secondary, 0.35 + rnd() * 0.45);
+        g.beginPath(); g.arc(rnd() * W, rnd() * H, 0.8 + rnd() * 1.8, 0, TAU); g.fill();
+      }
+    } else if (th.pattern === 'cyber') {
+      // v9 NEON METROPOLIS: rain-slick LED tarmac — lit data panels, scanlines and wet reflections.
+      g.strokeStyle = rgba(th.secondary, 0.26); g.lineWidth = 1.4;
+      for (i = 1; i < 6; i++) { var cpx = i * W / 6; g.beginPath(); g.moveTo(cpx, 0); g.lineTo(cpx, H); g.stroke(); }
+      for (i = 0; i < 16; i++) { var cpy = i * H / 16; g.beginPath(); g.moveTo(0, cpy); g.lineTo(W, cpy); g.stroke(); }
+      for (i = 0; i < 44; i++) {
+        var ccol = i % 3 === 0 ? th.primary : (i % 3 === 1 ? th.secondary : th.accent);
+        var cgx = (1 + Math.floor(rnd() * 5)) * W / 6, cgy = Math.floor(rnd() * 16) * H / 16;
+        g.fillStyle = rgba(ccol, 0.18 + rnd() * 0.28);
+        g.shadowColor = hex(ccol); g.shadowBlur = 8;
+        if (rnd() < 0.6) g.fillRect(cgx - 24 - rnd() * 30, cgy + 10, 14 + rnd() * 42, 4 + rnd() * 6);
+        else g.fillRect(cgx + 8, cgy + 8 + rnd() * 30, 5 + rnd() * 5, 20 + rnd() * 40);
+      }
+      g.shadowBlur = 0;
+      // Wet reflections: vertical cyan/magenta light streaks.
+      for (i = 0; i < 26; i++) {
+        var wrx = rnd() * W, wry = rnd() * H, wrh = 40 + rnd() * 130;
+        var wrg = g.createLinearGradient(0, wry, 0, wry + wrh);
+        var wrc = i % 2 ? th.primary : th.secondary;
+        wrg.addColorStop(0, rgba(wrc, 0)); wrg.addColorStop(0.5, rgba(wrc, 0.22 + rnd() * 0.18)); wrg.addColorStop(1, rgba(wrc, 0));
+        g.fillStyle = wrg; g.fillRect(wrx, wry, 2 + rnd() * 5, wrh);
+      }
+      g.fillStyle = 'rgba(0,0,0,0.10)';
+      for (i = 0; i < H; i += 6) g.fillRect(0, i, W, 1);
+    } else if (th.pattern === 'moss') {
+      // v9 VERDANT MAW: ancient forest flagstones overgrown with moss, roots and glowing spores.
+      var mSlabs = 10, mRow, mCol;
+      for (mRow = 0; mRow < mSlabs; mRow++) {
+        var my0 = mRow * H / mSlabs, mhh = H / mSlabs, mOff = (rnd() - 0.5) * 26;
+        for (mCol = -1; mCol < 3; mCol++) {
+          var mx0 = mCol * (W / 2.4) + mOff, mww = W / 2.4 - 5 - rnd() * 8;
+          g.fillStyle = 'rgba(10,24,14,' + (0.10 + rnd() * 0.22) + ')';
+          g.beginPath();
+          if (g.roundRect) g.roundRect(mx0 + 3, my0 + 3, mww, mhh - 6, 12 + rnd() * 8); else g.rect(mx0 + 3, my0 + 3, mww, mhh - 6);
+          g.fill();
+          g.strokeStyle = rgba(mRow % 3 === 0 ? th.secondary : th.primary, 0.16); g.lineWidth = 1.6; g.stroke();
+        }
+      }
+      // Moss cushions creeping in from both edges.
+      for (i = 0; i < 34; i++) {
+        var mSide = rnd() < 0.5 ? 1 : -1;
+        var mmx = mSide > 0 ? rnd() * 90 : W - rnd() * 90, mmy = rnd() * H;
+        g.fillStyle = rgba(i % 2 ? th.primary : th.secondary, 0.10 + rnd() * 0.14);
+        for (wrap = -H; wrap <= H; wrap += H) { g.beginPath(); g.ellipse(mmx, mmy + wrap, 20 + rnd() * 46, 12 + rnd() * 32, rnd() * 3, 0, TAU); g.fill(); }
+      }
+      // Glowing root veins.
+      for (i = 0; i < 9; i++) {
+        var rvx = rnd() * W, rvy = rnd() * H;
+        g.strokeStyle = rgba(th.accent, 0.34); g.lineWidth = 2.2 + rnd() * 1.8; g.shadowColor = hex(th.accent); g.shadowBlur = 12;
+        for (wrap = -H; wrap <= H; wrap += H) {
+          g.beginPath(); g.moveTo(rvx, rvy + wrap);
+          var rlx = rvx, rly = rvy + wrap;
+          for (var rvs = 0; rvs < 6; rvs++) { rlx = clamp(rlx + (rnd() - 0.5) * 90, 6, W - 6); rly += 26 + rnd() * 34; g.lineTo(rlx, rly); }
+          g.stroke();
+        }
+      }
+      g.shadowBlur = 0;
+      // Bioluminescent spores.
+      for (i = 0; i < 46; i++) {
+        g.fillStyle = rgba(i % 3 ? th.accent : th.warn, 0.5 + rnd() * 0.4);
+        g.beginPath(); g.arc(rnd() * W, rnd() * H, 1 + rnd() * 2.2, 0, TAU); g.fill();
+      }
+    } else if (th.pattern === 'sand') {
+      // v9 DUNE EMPIRE: wind-rippled desert causeway — dune ripples, blown sand and pebbles.
+      for (i = 0; i < 46; i++) {
+        var sry = i * H / 46 + rnd() * 6, samp = 4 + rnd() * 9, sph = rnd() * TAU, slw = 1.2 + rnd() * 2.2;
+        g.strokeStyle = i % 4 === 0 ? rgba(th.edge, 0.16) : rgba(th.roadLine, 0.13 + rnd() * 0.10);
+        g.lineWidth = slw;
+        for (wrap = -H; wrap <= H; wrap += H) {
+          g.beginPath();
+          for (x = 0; x <= W; x += 16) {
+            var syy = sry + wrap + Math.sin(x / 58 + sph) * samp + Math.sin(x / 23 + sph * 2) * samp * 0.35;
+            if (x === 0) g.moveTo(x, syy); else g.lineTo(x, syy);
+          }
+          g.stroke();
+        }
+      }
+      // Blown sand drifts along the edges.
+      for (i = 0; i < 20; i++) {
+        var sdx = rnd() < 0.5 ? rnd() * 84 : W - rnd() * 84, sdy = rnd() * H;
+        g.fillStyle = rgba(th.warn, 0.06 + rnd() * 0.08);
+        for (wrap = -H; wrap <= H; wrap += H) { g.beginPath(); g.ellipse(sdx, sdy + wrap, 24 + rnd() * 48, 10 + rnd() * 18, (rnd() - 0.5) * 0.8, 0, TAU); g.fill(); }
+      }
+      // Scattered pebbles and sun-cracked chips.
+      for (i = 0; i < 40; i++) {
+        g.fillStyle = 'rgba(30,18,8,' + (0.25 + rnd() * 0.3) + ')';
+        g.beginPath(); g.ellipse(rnd() * W, rnd() * H, 1.4 + rnd() * 3.0, 1 + rnd() * 2.0, rnd() * 3, 0, TAU); g.fill();
       }
     }
     g.restore();
@@ -478,11 +616,12 @@
     g.fillStyle = hz; g.fillRect(0, horizon - 46, W, 70);
 
     var i, x, y;
-    // Stars above the horizon (every theme is a deep-space/after-dark circuit).
-    for (i = 0; i < 210; i++) {
-      x = rnd() * W; y = rnd() * (horizon - 34);
+    // Stars above the horizon. Daylight desert keeps only a faint few high up.
+    var starTotal = th.backdrop === 'desert' ? 24 : 210;
+    for (i = 0; i < starTotal; i++) {
+      x = rnd() * W; y = rnd() * (horizon - 34) * (th.backdrop === 'desert' ? 0.5 : 1);
       var sr = 0.6 + rnd() * 1.8;
-      g.fillStyle = rgba(i % 5 === 0 ? th.primary : 0xffffff, 0.22 + rnd() * 0.62);
+      g.fillStyle = rgba(i % 5 === 0 ? th.primary : 0xffffff, (th.backdrop === 'desert' ? 0.10 : 0.22) + rnd() * (th.backdrop === 'desert' ? 0.2 : 0.62));
       g.beginPath(); g.arc(x, y, sr, 0, TAU); g.fill();
     }
 
@@ -582,6 +721,169 @@
       g.fillStyle = rgba(th.warn, 0.22);
       g.beginPath(); g.moveTo(0, horizon); g.lineTo(0, H); g.lineTo(W, H); g.lineTo(W, horizon); g.closePath(); g.fill();
       for (i = 0; i < 12; i++) { g.beginPath(); g.moveTo(W / 2, horizon); g.lineTo(i * 92 - 40, H); g.strokeStyle = rgba(th.secondary, 0.22); g.lineWidth = 2; g.stroke(); }
+    } else if (th.backdrop === 'cosmos') {
+      // v9 AURORA SECTOR (cosmos): layered aurora curtains, ringed ice giant, nebula veils.
+      for (var cb = 0; cb < 8; cb++) {
+        var cbx = 30 + cb * 128 + rnd() * 36, camp = 24 + rnd() * 30;
+        g.save(); g.globalCompositeOperation = 'lighter';
+        for (var ck = 0; ck < 4; ck++) {
+          g.strokeStyle = rgba(ck % 2 ? th.secondary : th.accent, 0.17 - ck * 0.028);
+          g.lineWidth = 24 + ck * 16; g.lineCap = 'round';
+          g.shadowColor = hex(th.accent); g.shadowBlur = 24;
+          g.beginPath();
+          for (x = 0; x <= W; x += 24) {
+            y = 112 + Math.sin((x + cb * 90) / 130 + cb) * camp + cb * 8;
+            if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
+          }
+          g.stroke();
+        }
+        g.restore();
+      }
+      for (cb = 0; cb < 5; cb++) glow(110 + cb * 210, 196 + (cb % 2) * 64, 150, cb % 2 ? th.accent : th.secondary, 0.13);
+      // Ringed ice giant.
+      var plx = 770, ply = 122;
+      glow(plx, ply, 240, th.primary, 0.22);
+      var pgr = g.createRadialGradient(plx - 26, ply - 30, 10, plx, ply, 92);
+      pgr.addColorStop(0, shade(th.secondary, 1.5)); pgr.addColorStop(0.6, hex(th.secondary)); pgr.addColorStop(1, shade(th.primary, 0.4));
+      g.fillStyle = pgr; g.beginPath(); g.arc(plx, ply, 92, 0, TAU); g.fill();
+      g.save(); g.translate(plx, ply); g.rotate(-0.42);
+      g.strokeStyle = rgba(th.edge, 0.55); g.lineWidth = 7; g.beginPath(); g.ellipse(0, 0, 168, 40, 0, 0, TAU); g.stroke();
+      g.strokeStyle = rgba(th.accent, 0.5); g.lineWidth = 4; g.beginPath(); g.ellipse(0, 0, 204, 52, 0, 0, TAU); g.stroke();
+      g.restore();
+      for (i = 0; i < 130; i++) { g.fillStyle = rgba(i % 4 === 0 ? th.primary : 0xffffff, 0.2 + rnd() * 0.55); g.fillRect(rnd() * W, rnd() * (horizon - 22), 1.5, 1.5); }
+    } else if (th.backdrop === 'volcano') {
+      // v9 CINDER CALDERA (volcano): ash-choked eruption night with ember rain.
+      for (i = 0; i < 24; i++) {
+        g.fillStyle = rgba(th.skyTop, 0.5 + rnd() * 0.3);
+        g.beginPath(); g.ellipse(rnd() * W, 56 + rnd() * 150, 90 + rnd() * 150, 26 + rnd() * 40, 0, 0, TAU); g.fill();
+      }
+      glow(W * 0.5, horizon + 4, 430, th.secondary, 0.40);
+      glow(W * 0.5, horizon - 6, 190, th.warn, 0.55);
+      // Erupting cone with lava fountain and ash column.
+      g.fillStyle = shade(th.skyTop, 1.5);
+      g.beginPath(); g.moveTo(W * 0.5 - 210, horizon + 8); g.lineTo(W * 0.5 - 34, horizon - 132); g.lineTo(W * 0.5 + 6, horizon - 150); g.lineTo(W * 0.5 + 44, horizon - 136); g.lineTo(W * 0.5 + 220, horizon + 8); g.closePath(); g.fill();
+      g.fillStyle = rgba(th.warn, 0.92);
+      g.beginPath(); g.moveTo(W * 0.5 - 34, horizon - 132); g.lineTo(W * 0.5 + 6, horizon - 150); g.lineTo(W * 0.5 + 44, horizon - 136); g.lineTo(W * 0.5 + 22, horizon - 118); g.lineTo(W * 0.5 - 18, horizon - 116); g.closePath(); g.fill();
+      // Lava streams running down both flanks.
+      for (i = 0; i < 5; i++) {
+        g.strokeStyle = rgba(i % 2 ? th.warn : th.primary, 0.75); g.lineWidth = 3 + rnd() * 4;
+        g.shadowColor = hex(th.accent); g.shadowBlur = 16;
+        var lsx = W * 0.5 - 18 + i * 10, lsy = horizon - 118;
+        g.beginPath(); g.moveTo(lsx, lsy);
+        for (var lss = 0; lss < 5; lss++) { lsx += (i - 2) * 16 + (rnd() - 0.5) * 20; lsy += 22 + rnd() * 14; g.lineTo(lsx, lsy); }
+        g.stroke();
+      }
+      g.shadowBlur = 0;
+      // Ash plume drifting across the sky.
+      for (i = 0; i < 16; i++) {
+        g.fillStyle = rgba(th.skyMid, 0.22 + rnd() * 0.2);
+        g.beginPath(); g.ellipse(W * 0.5 + (rnd() - 0.3) * 180, horizon - 190 - rnd() * 170, 30 + rnd() * 80, 16 + rnd() * 36, 0, 0, TAU); g.fill();
+      }
+      // Distant basalt ridges.
+      for (i = 0; i < 10; i++) {
+        var vx2 = i * 118 - 40, vh2 = 20 + rnd() * 54;
+        g.fillStyle = shade(th.skyTop, 1.35);
+        g.beginPath(); g.moveTo(vx2 - 90, horizon + 6); g.lineTo(vx2, horizon - vh2); g.lineTo(vx2 + 100, horizon + 6); g.closePath(); g.fill();
+      }
+      // Ember rain.
+      for (i = 0; i < 90; i++) { g.fillStyle = rgba(i % 3 ? th.warn : th.primary, 0.28 + rnd() * 0.55); g.beginPath(); g.arc(rnd() * W, 60 + rnd() * (horizon - 40), 0.7 + rnd() * 2.0, 0, TAU); g.fill(); }
+      // Lava-lit ground haze.
+      var vhd = g.createLinearGradient(0, horizon, 0, H);
+      vhd.addColorStop(0, rgba(th.secondary, 0.42)); vhd.addColorStop(0.4, rgba(th.fog, 0.9)); vhd.addColorStop(1, hex(th.skyTop));
+      g.fillStyle = vhd; g.fillRect(0, horizon, W, H - horizon);
+    } else if (th.backdrop === 'cyber') {
+      // v9 NEON METROPOLIS (cyber): rain-soaked megacity, holo-ring moon, stacked skyline, neon signage.
+      var cyR = 132, skyX = W * 0.68, skyY = horizon - 96;
+      glow(skyX, skyY, 300, th.primary, 0.24);
+      g.strokeStyle = rgba(th.primary, 0.5); g.lineWidth = 6; g.beginPath(); g.arc(skyX, skyY, cyR, 0, TAU); g.stroke();
+      g.strokeStyle = rgba(th.secondary, 0.55); g.lineWidth = 3; g.beginPath(); g.arc(skyX, skyY, cyR - 22, 0.4, Math.PI * 1.6); g.stroke();
+      g.strokeStyle = rgba(th.accent, 0.4); g.lineWidth = 2; g.beginPath(); g.arc(skyX, skyY, cyR + 20, 1.1, 0.4 + Math.PI * 2); g.stroke();
+      // Back skyline (fogged).
+      for (i = 0; i < 46; i++) {
+        var cbw = 20 + rnd() * 52, cbh = 40 + rnd() * 150, cbx2 = rnd() * W;
+        g.fillStyle = shade(th.skyMid, 1.25 + rnd() * 0.5); g.fillRect(cbx2, horizon - cbh, cbw, cbh + 4);
+      }
+      // Front skyline with lit windows, roof beacons and vertical neon signs.
+      for (i = 0; i < 30; i++) {
+        var cfw = 26 + rnd() * 44, cfh = 82 + rnd() * 170, cfx = rnd() * W;
+        g.fillStyle = shade(th.skyTop, 2.0 + rnd() * 0.9); g.fillRect(cfx, horizon - cfh, cfw, cfh + 4);
+        g.fillStyle = rgba(i % 2 ? th.accent : th.primary, 0.78);
+        for (y = horizon - cfh + 8; y < horizon - 6; y += 12) for (x = cfx + 4; x < cfx + cfw - 5; x += 9) if (rnd() < 0.42) g.fillRect(x, y, 4, 5);
+        if (i % 3 === 0) { g.fillStyle = rgba(i % 6 === 0 ? th.secondary : th.primary, 0.85); g.fillRect(cfx + cfw * 0.32, horizon - cfh + 12, 7, 34 + rnd() * 46); }
+        if (i % 4 === 0) { g.fillStyle = rgba(th.warn, 0.9); g.fillRect(cfx + cfw * 0.5 - 1.5, horizon - cfh - 10, 3, 12); }
+      }
+      // Wet street perspective grid.
+      g.strokeStyle = rgba(th.primary, 0.42); g.lineWidth = 1.6;
+      for (i = 0; i < 18; i++) { g.beginPath(); g.moveTo(W / 2 + (i - 9) * 14, horizon); g.lineTo(i * 82 - 240, H); g.stroke(); }
+      for (i = 1; i < 9; i++) { var cgy2 = horizon + (i * i * 2.8); g.beginPath(); g.moveTo(0, cgy2); g.lineTo(W, cgy2); g.stroke(); }
+      // Diagonal rain.
+      g.strokeStyle = 'rgba(190,225,255,0.18)'; g.lineWidth = 1.2;
+      for (i = 0; i < 170; i++) { var rax = rnd() * W, ray = rnd() * H, ral = 14 + rnd() * 26; g.beginPath(); g.moveTo(rax, ray); g.lineTo(rax - 5, ray + ral); g.stroke(); }
+    } else if (th.backdrop === 'forest') {
+      // v9 VERDANT MAW (forest): golden-hour mist, layered canopy, giant trunks, light shafts, fireflies.
+      glow(W * 0.24, 92, 260, th.warn, 0.24);
+      // Far canopy layers.
+      for (var fl = 0; fl < 3; fl++) {
+        var fbh = 36 + fl * 26;
+        g.fillStyle = shade(th.skyMid, 1.6 - fl * 0.32);
+        g.beginPath(); g.moveTo(0, horizon + 8);
+        for (x = 0; x <= W; x += 34) {
+          var cth = fbh + Math.sin(x / (70 - fl * 14) + fl * 2.1) * (16 + fl * 8) + Math.sin(x / 23 + fl) * 7;
+          g.lineTo(x, horizon - cth);
+        }
+        g.lineTo(W, horizon + 8); g.closePath(); g.fill();
+      }
+      // Giant trunks.
+      for (i = 0; i < 13; i++) {
+        var trx = i * 82 + rnd() * 40 - 20, trw = 12 + rnd() * 24, trh = 120 + rnd() * 150;
+        var tgd = g.createLinearGradient(trx - trw, 0, trx + trw, 0);
+        tgd.addColorStop(0, shade(th.armor, 0.9)); tgd.addColorStop(0.5, shade(th.armor, 1.5)); tgd.addColorStop(1, shade(th.armor, 0.8));
+        g.fillStyle = tgd; g.fillRect(trx - trw * 0.5, horizon - trh, trw, trh + 6);
+        g.fillStyle = rgba(th.primary, 0.16); g.fillRect(trx - trw * 0.5 + 2, horizon - trh, 3, trh);
+      }
+      // Mist band.
+      var fgm = g.createLinearGradient(0, horizon - 110, 0, horizon + 30);
+      fgm.addColorStop(0, rgba(th.fog, 0)); fgm.addColorStop(0.55, rgba(th.fog, 0.55)); fgm.addColorStop(1, rgba(th.fog, 0.92));
+      g.fillStyle = fgm; g.fillRect(0, horizon - 110, W, 140);
+      // Light shafts through the canopy.
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (i = 0; i < 7; i++) {
+        var shx = 90 + i * 140 + rnd() * 40;
+        g.fillStyle = rgba(th.warn, 0.05 + rnd() * 0.04);
+        g.beginPath(); g.moveTo(shx, 0); g.lineTo(shx + 30, 0); g.lineTo(shx + 170, horizon + 20); g.lineTo(shx + 60, horizon + 20); g.closePath(); g.fill();
+      }
+      g.restore();
+      // Fireflies.
+      for (i = 0; i < 80; i++) { x = rnd() * W; y = horizon - 60 - rnd() * 130; g.fillStyle = rgba(i % 4 === 0 ? th.accent : th.warn, 0.35 + rnd() * 0.6); g.beginPath(); g.arc(x, y, 1 + rnd() * 2.2, 0, TAU); g.fill(); }
+      // Leaf silhouettes along the lower band.
+      for (i = 0; i < 26; i++) { var lfx = rnd() * W, lfy = horizon + rnd() * 40; g.fillStyle = shade(th.fog, 0.7); g.beginPath(); g.ellipse(lfx, lfy, 30 + rnd() * 50, 10 + rnd() * 16, rnd() * 0.8 - 0.4, 0, TAU); g.fill(); }
+    } else if (th.backdrop === 'desert') {
+      // v9 DUNE EMPIRE (desert): blazing noon sun, heat halo, layered dunes, rock arch and monuments.
+      var dsx = W * 0.5, dsy = 118;
+      glow(dsx, dsy, 340, th.warn, 0.42);
+      var dsg = g.createRadialGradient(dsx - 12, dsy - 14, 6, dsx, dsy, 74);
+      dsg.addColorStop(0, '#fffdf2'); dsg.addColorStop(0.6, hex(th.edge)); dsg.addColorStop(1, rgba(th.warn, 0.4));
+      g.fillStyle = dsg; g.beginPath(); g.arc(dsx, dsy, 74, 0, TAU); g.fill();
+      // Dune layers darkening toward the viewer.
+      for (var dl = 0; dl < 4; dl++) {
+        var dcol = mix(th.fog, dl % 2 ? th.warn : th.secondary, 0.12 + dl * 0.10);
+        g.fillStyle = hex(dcol);
+        g.beginPath(); g.moveTo(0, H);
+        for (x = 0; x <= W; x += 24) {
+          var dyy = horizon - 26 + dl * 16 + Math.sin(x / (190 - dl * 24) + dl * 1.9) * (26 - dl * 3) + Math.sin(x / 61 + dl) * 6;
+          g.lineTo(x, dyy);
+        }
+        g.lineTo(W, H); g.closePath(); g.fill();
+      }
+      // Distant rock arch, obelisk and pyramids.
+      g.fillStyle = rgba(th.armor, 0.9);
+      g.beginPath(); g.moveTo(150, horizon + 2); g.lineTo(150, horizon - 40); g.quadraticCurveTo(190, horizon - 92, 232, horizon - 40); g.lineTo(232, horizon + 2); g.lineTo(214, horizon + 2); g.lineTo(214, horizon - 40); g.quadraticCurveTo(190, horizon - 64, 168, horizon - 40); g.lineTo(168, horizon + 2); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(660, horizon + 6); g.lineTo(706, horizon - 112); g.lineTo(752, horizon + 6); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(880, horizon + 4); g.lineTo(935, horizon - 70); g.lineTo(992, horizon + 4); g.closePath(); g.fill();
+      // Heat shimmer lines.
+      for (i = 0; i < 20; i++) { g.strokeStyle = rgba(th.edge, 0.10 + rnd() * 0.08); g.lineWidth = 1.5; g.beginPath(); g.moveTo(rnd() * W, horizon - 60 + rnd() * 60); g.lineTo(rnd() * W, horizon - 60 + rnd() * 60); g.stroke(); }
+      // Sand haze band on the horizon.
+      g.fillStyle = rgba(th.skyBottom, 0.36); g.fillRect(0, horizon - 26, W, 52);
     }
     var tex = new THREE.Texture(c);
     tex.needsUpdate = true;
@@ -925,6 +1227,62 @@
       for (i = 0; i < 4; i++) { g.beginPath(); g.arc(256, 256, 60 + i * 56, 0, TAU); g.stroke(); }
       g.strokeStyle = rgba(th.warn, 0.12);
       for (i = 0; i < 8; i++) { var sa = i * Math.PI / 4; g.beginPath(); g.moveTo(256 + Math.cos(sa) * 60, 256 + Math.sin(sa) * 60); g.lineTo(256 + Math.cos(sa) * 256, 256 + Math.sin(sa) * 256); g.stroke(); }
+    } else if (th.pattern === 'basalt') {
+      // Charged basalt plain: lava veins glowing between cooled crust plates.
+      for (i = 0; i < 34; i++) {
+        var blx = rnd() * W, bly = rnd() * H;
+        g.strokeStyle = rgba(i % 3 === 0 ? th.warn : th.primary, 0.10 + rnd() * 0.14);
+        g.shadowColor = hex(th.accent); g.shadowBlur = 8; g.lineWidth = 1 + rnd() * 2.2;
+        g.beginPath(); g.moveTo(blx, bly);
+        var bax = blx, bay = bly;
+        for (var bk = 0; bk < 4; bk++) { bax = clamp(bax + (rnd() - 0.5) * 80, 0, W); bay = clamp(bay + (rnd() - 0.4) * 70, 0, H); g.lineTo(bax, bay); }
+        g.stroke();
+      }
+      g.shadowBlur = 0;
+      for (i = 0; i < 10; i++) {
+        var lpx = rnd() * W, lpy = rnd() * H, lpr = 10 + rnd() * 26;
+        var lgr = g.createRadialGradient(lpx, lpy, 1, lpx, lpy, lpr);
+        lgr.addColorStop(0, rgba(th.warn, 0.42)); lgr.addColorStop(0.5, rgba(th.secondary, 0.20)); lgr.addColorStop(1, rgba(th.secondary, 0));
+        g.fillStyle = lgr; g.beginPath(); g.arc(lpx, lpy, lpr, 0, TAU); g.fill();
+      }
+    } else if (th.pattern === 'cyber') {
+      // City grid seen from above: dark blocks with lit window dots and neon roads.
+      for (i = 0; i < 9; i++) {
+        var cgx2 = (i % 3) * 170 + 22, cgy2 = Math.floor(i / 3) * 170 + 22;
+        g.fillStyle = 'rgba(0,0,0,0.20)'; g.fillRect(cgx2, cgy2, 128, 128);
+        g.strokeStyle = rgba(i % 2 ? th.secondary : th.primary, 0.18); g.lineWidth = 1.6; g.strokeRect(cgx2, cgy2, 128, 128);
+        for (var by2 = 0; by2 < 8; by2++) for (var bx2 = 0; bx2 < 8; bx2++) {
+          if (rnd() < 0.38) { g.fillStyle = rgba(i % 3 === 0 ? th.accent : th.warn, 0.20 + rnd() * 0.3); g.fillRect(cgx2 + 8 + bx2 * 14, cgy2 + 8 + by2 * 14, 5 + rnd() * 4, 4); }
+        }
+      }
+    } else if (th.pattern === 'moss') {
+      // Living forest floor: leaf litter, moss clumps and bioluminescent rings.
+      for (i = 0; i < 90; i++) {
+        var lgx = rnd() * W, lgy = rnd() * H, lgl = 6 + rnd() * 16, lga = rnd() * TAU;
+        g.fillStyle = rgba(i % 3 === 0 ? th.accent : (i % 3 === 1 ? th.primary : th.secondary), 0.07 + rnd() * 0.10);
+        g.beginPath(); g.ellipse(lgx, lgy, lgl, lgl * 0.42, lga, 0, TAU); g.fill();
+      }
+      for (i = 0; i < 7; i++) {
+        var mgx = rnd() * W, mgy = rnd() * H, mgr = 14 + rnd() * 30;
+        g.strokeStyle = rgba(th.accent, 0.16); g.lineWidth = 2; g.beginPath(); g.arc(mgx, mgy, mgr, 0, TAU); g.stroke();
+        g.fillStyle = rgba(th.warn, 0.28); g.beginPath(); g.arc(mgx, mgy, 3, 0, TAU); g.fill();
+      }
+    } else if (th.pattern === 'sand') {
+      // Wind-sculpted dunes: long parallel crest ripples and scattered oasis glints.
+      for (i = 0; i < 22; i++) {
+        var dgy = i * 24 + rnd() * 10;
+        g.strokeStyle = rgba(i % 3 === 0 ? th.edge : th.warn, 0.10 + rnd() * 0.10); g.lineWidth = 1.4 + rnd() * 2.2;
+        g.beginPath();
+        for (var dgx = 0; dgx <= W; dgx += 16) {
+          var dgy2 = dgy + Math.sin(dgx / 70 + i) * 10 + Math.sin(dgx / 31 + i * 2) * 4;
+          if (dgx === 0) g.moveTo(dgx, dgy2); else g.lineTo(dgx, dgy2);
+        }
+        g.stroke();
+      }
+      for (i = 0; i < 5; i++) {
+        var ogx = rnd() * W, ogy = rnd() * H;
+        g.fillStyle = rgba(th.secondary, 0.16); g.beginPath(); g.ellipse(ogx, ogy, 26 + rnd() * 24, 12 + rnd() * 10, 0.2, 0, TAU); g.fill();
+      }
     }
     for (i = 0; i < 240; i++) {
       x = rnd() * W; y = rnd() * H;
@@ -1319,6 +1677,228 @@
     }
   }
 
+  /* ------------------------------------------------------------------ *
+   * v9 scenery builders for the three non-city worlds (volcano / forest / desert).
+   * The cyber world reuses the neon skyline + holo billboards; cosmos reuses
+   * the aurora crystal spires + light ribbons.
+   * ------------------------------------------------------------------ */
+
+  /* three r50 (libs/Three.dev.js) ships no CircleGeometry / ConeGeometry — build them by hand. */
+  function discGeometry(radius, segments) {
+    var geo = new THREE.Geometry(), i, a;
+    geo.vertices.push(new THREE.Vector3(0, 0, 0));
+    for (i = 0; i < segments; i++) {
+      a = (i / segments) * TAU;
+      geo.vertices.push(new THREE.Vector3(Math.cos(a) * radius, 0, Math.sin(a) * radius));
+    }
+    for (i = 0; i < segments; i++) {
+      geo.faces.push(new THREE.Face3(0, 1 + i, 1 + ((i + 1) % segments)));
+    }
+    geo.computeFaceNormals();
+    return geo;
+  }
+
+  /** Open cone centred on the origin: base ring at y = -height/2, apex at y = +height/2. */
+  function coneGeometry(radius, height, segments) {
+    var geo = new THREE.Geometry(), i, a, half = height * 0.5;
+    geo.vertices.push(new THREE.Vector3(0, half, 0));
+    for (i = 0; i < segments; i++) {
+      a = (i / segments) * TAU;
+      geo.vertices.push(new THREE.Vector3(Math.cos(a) * radius, -half, Math.sin(a) * radius));
+    }
+    for (i = 0; i < segments; i++) {
+      geo.faces.push(new THREE.Face3(0, 1 + ((i + 1) % segments), 1 + i));
+    }
+    geo.computeFaceNormals();
+    return geo;
+  }
+
+  function buildVolcanoScenery(env, group, sc, rnd) {
+    var th = theme, i;
+    // Central caldera: terrain raises the cone at the map centre (magma cog hub);
+    // scenery adds the molten crater lake, fountain plume, ash column and embers.
+    var cx = 0, cz = 0, topY = ns.terrainHeight(cx, cz);
+    var lakeMat = glowMat(th.warn, 0.92, true);
+    var lake = new THREE.Mesh(discGeometry(150, 26), lakeMat);
+    lake.position.set(cx, topY + 3.0, cz); lake.doubleSided = true; group.add(lake);
+    var coreMat = glowMat(th.primary, 0.85, true);
+    var core = new THREE.Mesh(discGeometry(78, 22), coreMat);
+    core.position.set(cx, topY + 4.2, cz); core.doubleSided = true; group.add(core);
+    var plumeMat = glowMat(th.secondary, 0.5, true);
+    var plume = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.46, 1, 10), plumeMat);
+    plume.position.set(cx, topY + 190, cz); plume.scale.set(120, 380, 120); plume.frustumCulled = false; group.add(plume);
+    sc.ribbons.push({ pivot: plume, mat: plumeMat, baseOp: 0.34, phase: 0.7, speed: 0.0018, plume: true });
+    var smokeMat = glowMat(th.fog, 0.30, false);
+    for (i = 0; i < 4; i++) {
+      var smoke = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), smokeMat);
+      smoke.position.set(cx + (rnd() - 0.5) * 220, topY + 320 + i * 110, cz + (rnd() - 0.5) * 220);
+      smoke.scale.set(220 - i * 26, 110 - i * 10, 220 - i * 26); smoke.doubleSided = true; group.add(smoke);
+      sc.floaters.push({ mesh: smoke, baseY: smoke.position.y, phase: i * 1.3, spin: 0.0006 + i * 0.0002, bob: 18 + i * 6 });
+    }
+    addRing(group, sc, cx, topY + 8, cz, 168, 6, 0.0, 0.0, th.warn, 0.8, 0.0016, 0);
+    addRing(group, sc, cx, topY + 20, cz, 235, 3.2, 0.05, 0.03, th.secondary, 0.5, -0.0012, 0);
+    var lavaMats = [glowMat(th.secondary, 0.85, true), glowMat(th.warn, 0.85, true), glowMat(th.primary, 0.75, true)];
+    var emberGeo = new THREE.OctahedronGeometry(1, 0);
+    for (i = 0; i < 46; i++) {
+      var ea = rnd() * TAU, er = 120 + rnd() * 2500;
+      addFloater(group, sc, emberGeo, lavaMats[i % 3], Math.cos(ea) * er, ns.terrainHeight(Math.cos(ea) * er, Math.sin(ea) * er) + 80 + rnd() * 420, Math.sin(ea) * er,
+        3 + rnd() * 5, 6 + rnd() * 9, 3 + rnd() * 5, 0.012 + rnd() * 0.01, 10 + rnd() * 18);
+    }
+    // Basalt column clusters ringing the caldera rim road.
+    var colGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
+    var colMats = [new THREE.MeshBasicMaterial({ color: shade(th.armor, 1.8), fog: false }), new THREE.MeshBasicMaterial({ color: shade(th.armor, 2.4), fog: false })];
+    var spots = scatterSpots(rnd, 30, 300, 2760, 150, 124, 2600);
+    for (i = 0; i < spots.length; i++) {
+      var x = spots[i].x, z = spots[i].z, ph = 90 + rnd() * 320, pr = 20 + rnd() * 34;
+      var col = new THREE.Mesh(colGeo, colMats[i % 2]);
+      col.position.set(x, ns.terrainHeight(x, z) + ph * 0.5 - 6, z);
+      col.scale.set(pr, ph, pr * (0.8 + rnd() * 0.4)); col.rotation.y = rnd() * TAU; col.rotation.z = (rnd() - 0.5) * 0.14; group.add(col);
+      if (i % 3 === 0) addRing(group, sc, x, ns.terrainHeight(x, z) + ph - 4, z, pr * 1.3, 3.4, 0.1, 0, i % 2 ? th.warn : th.secondary, 0.8, 0.003 + rnd() * 0.004, 3);
+    }
+    // Lava rivers crossing the plain (thin additive sheets hugging the ground).
+    for (i = 0; i < 7; i++) {
+      var la = rnd() * TAU, lrad = 500 + rnd() * 1900, lx0 = Math.cos(la) * lrad, lz0 = Math.sin(la) * lrad;
+      var lm = glowMat(i % 2 ? th.warn : th.secondary, 0.34, true);
+      var lp = new THREE.Mesh(new THREE.PlaneGeometry(420 + rnd() * 380, 26 + rnd() * 18), lm);
+      lp.rotation.x = -Math.PI / 2; lp.rotation.z = rnd() * TAU;
+      lp.position.set(lx0, ns.terrainHeight(lx0, lz0) + 4, lz0); lp.doubleSided = true; group.add(lp);
+      sc.billboards.push({ mat: lm, baseOp: 0.22 + rnd() * 0.12, phase: rnd() * TAU });
+    }
+  }
+
+  function buildForestScenery(env, group, sc, rnd) {
+    var th = theme, i, k;
+    var trunkGeo = new THREE.CylinderGeometry(0.55, 1.0, 1, 7);
+    var trunkMats = [
+      new THREE.MeshBasicMaterial({ color: shade(th.armor, 1.25), fog: false }),
+      new THREE.MeshBasicMaterial({ color: shade(th.armor, 1.7), fog: false }),
+      new THREE.MeshBasicMaterial({ color: shade(th.armor, 0.95), fog: false })
+    ];
+    var leafGeo = new THREE.SphereGeometry(1, 9, 7);
+    var leafMats = [
+      new THREE.MeshBasicMaterial({ color: shade(th.secondary, 0.85), fog: false }),
+      new THREE.MeshBasicMaterial({ color: shade(th.primary, 0.62), fog: false }),
+      new THREE.MeshBasicMaterial({ color: shade(th.accent, 0.52), fog: false }),
+      new THREE.MeshBasicMaterial({ color: shade(th.fog, 1.55), fog: false })
+    ];
+    // Ancient canopy trees: tapered trunks, buttress roots, layered crowns, hanging glow vines.
+    var spots = scatterSpots(rnd, 40, 260, 2860, 150, 190, 900);
+    for (i = 0; i < spots.length; i++) {
+      var x = spots[i].x, z = spots[i].z, baseY = ns.terrainHeight(x, z) - 6;
+      var h = 420 + rnd() * 520, r = 46 + rnd() * 54;
+      var trunk = new THREE.Mesh(trunkGeo, trunkMats[i % 3]);
+      trunk.position.set(x, baseY + h * 0.5, z); trunk.scale.set(r, h, r * (0.88 + rnd() * 0.24));
+      trunk.rotation.y = rnd() * TAU; trunk.rotation.z = (rnd() - 0.5) * 0.07; trunk.doubleSided = true; group.add(trunk);
+      for (k = 0; k < 3; k++) {
+        var ra = rnd() * TAU, root = new THREE.Mesh(trunkGeo, trunkMats[(i + 1) % 3]);
+        root.position.set(x + Math.cos(ra) * r * 0.85, baseY + 34, z + Math.sin(ra) * r * 0.85);
+        root.scale.set(r * 0.34, 90, r * 0.34); root.rotation.z = Math.cos(ra) * 0.5; root.rotation.x = -Math.sin(ra) * 0.5; root.doubleSided = true; group.add(root);
+      }
+      var lobes = 4 + Math.floor(rnd() * 4);
+      for (k = 0; k < lobes; k++) {
+        var langle = (k / lobes) * TAU + rnd() * 0.6, lr = (k === 0 ? 0 : r * (1.1 + rnd() * 1.5));
+        var lobe = new THREE.Mesh(leafGeo, leafMats[(i + k) % 4]);
+        lobe.position.set(x + Math.cos(langle) * lr, baseY + h + 20 + rnd() * 90 - (k === 0 ? 0 : 36), z + Math.sin(langle) * lr);
+        var ls = r * (2.1 + rnd() * 1.8);
+        lobe.scale.set(ls, ls * (0.52 + rnd() * 0.25), ls); lobe.rotation.y = rnd() * TAU; lobe.doubleSided = true; group.add(lobe);
+      }
+      if (i % 2 === 0) {
+        var vineMat = glowMat(th.accent, 0.5, true);
+        for (k = 0; k < 3; k++) {
+          var vangle = rnd() * TAU, vr = r * (1.2 + rnd() * 1.2), vlen = 120 + rnd() * 200;
+          var vine = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 0.8, 1, 5), vineMat);
+          vine.position.set(x + Math.cos(vangle) * vr, baseY + h - vlen * 0.5 + 30, z + Math.sin(vangle) * vr);
+          vine.scale.set(3.4, vlen, 3.4); vine.doubleSided = true; group.add(vine);
+          sc.ribbons.push({ pivot: vine, mat: vineMat, baseOp: 0.34, phase: rnd() * TAU, speed: 0.0026, plume: true });
+        }
+      }
+      if (i % 3 === 0) addRing(group, sc, x, baseY + 26, z, r * 1.7, 4.2, 0.06, 0.05, i % 2 ? th.accent : th.warn, 0.55, 0.004 + rnd() * 0.005, 4);
+    }
+    // Giant bioluminescent mushrooms on the forest floor.
+    var capGeo = new THREE.SphereGeometry(1, 10, 6, 0, TAU, 0, Math.PI * 0.55);
+    var capMat = glowMat(th.accent, 0.62, false);
+    var stemMat = new THREE.MeshBasicMaterial({ color: shade(th.edge, 0.62), fog: false });
+    var sporeGeo = new THREE.OctahedronGeometry(1, 0);
+    for (i = 0; i < 26; i++) {
+      var ma = rnd() * TAU, mr = 380 + rnd() * 2360, mx = Math.cos(ma) * mr, mz = Math.sin(ma) * mr;
+      if (!clearOfRoad(mx, mz, 120)) continue;
+      var my = ns.terrainHeight(mx, mz), mh = 60 + rnd() * 120, mcap = 28 + rnd() * 46;
+      var stem = new THREE.Mesh(trunkGeo, stemMat);
+      stem.position.set(mx, my + mh * 0.5, mz); stem.scale.set(mcap * 0.24, mh, mcap * 0.24); stem.doubleSided = true; group.add(stem);
+      var cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.set(mx, my + mh - 4, mz); cap.scale.set(mcap, mcap * 0.62, mcap); cap.doubleSided = true; group.add(cap);
+      addFloater(group, sc, sporeGeo, glowMat(th.warn, 0.8, true), mx, my + mh + mcap * 0.6, mz, 3.4, 5.2, 3.4, 0.01, 6 + rnd() * 6);
+    }
+  }
+
+  function buildDesertScenery(env, group, sc, rnd) {
+    var th = theme, i, k;
+    // Layered sandstone mesas (three stacked, shrinking strata).
+    var mesaGeo = new THREE.CylinderGeometry(1, 1.14, 1, 9);
+    var strataMats = [
+      new THREE.MeshBasicMaterial({ color: shade(th.warn, 0.62), fog: false }),
+      new THREE.MeshBasicMaterial({ color: shade(th.armor, 1.55), fog: false }),
+      new THREE.MeshBasicMaterial({ color: shade(th.warn, 0.82), fog: false })
+    ];
+    var spots = scatterSpots(rnd, 22, 420, 2820, 190, 260, 2400);
+    for (i = 0; i < spots.length; i++) {
+      var x = spots[i].x, z = spots[i].z, baseY = ns.terrainHeight(x, z) - 10;
+      var mh = 130 + rnd() * 300, mr = 80 + rnd() * 140;
+      for (k = 0; k < 3; k++) {
+        var layer = new THREE.Mesh(mesaGeo, strataMats[(i + k) % 3]);
+        var lr = mr * (1 - k * 0.22), lh = mh * (k === 0 ? 0.56 : (k === 1 ? 0.30 : 0.16));
+        var ly = baseY + (k === 0 ? lh * 0.5 : (k === 1 ? mh * 0.56 + lh * 0.5 : mh * 0.86 + lh * 0.5));
+        layer.position.set(x + (k ? (rnd() - 0.5) * mr * 0.5 : 0), ly, z + (k ? (rnd() - 0.5) * mr * 0.5 : 0));
+        layer.scale.set(lr, lh, lr * (0.78 + rnd() * 0.3)); layer.rotation.y = rnd() * TAU; layer.doubleSided = true; group.add(layer);
+      }
+    }
+    // Sun-bleached obelisks (alternating with ruined colonnades).
+    var obGeo = new THREE.CylinderGeometry(0.62, 1.0, 1, 4);
+    var obMat = new THREE.MeshBasicMaterial({ color: shade(th.edge, 0.78), fog: false });
+    var obMat2 = new THREE.MeshBasicMaterial({ color: shade(th.warn, 0.9), fog: false });
+    var colGeo = new THREE.CylinderGeometry(1, 1.12, 1, 9);
+    var pillars = scatterSpots(rnd, 34, 360, 2820, 130, 110, 2600);
+    for (i = 0; i < pillars.length; i++) {
+      x = pillars[i].x; z = pillars[i].z;
+      if (i % 2 === 0) {
+        var oh = 150 + Math.floor(rnd() * 3) * 55 + rnd() * 30, ow = 22 + rnd() * 16;
+        var ob = new THREE.Mesh(obGeo, obMat);
+        ob.position.set(x, ns.terrainHeight(x, z) + oh * 0.5 - 4, z); ob.scale.set(ow, oh, ow); ob.rotation.y = rnd() * TAU; ob.doubleSided = true; group.add(ob);
+        var tip = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), glowMat(th.secondary, 0.8, true));
+        tip.position.set(x, ns.terrainHeight(x, z) + oh + 10, z); tip.scale.set(ow * 0.62, ow * 1.1, ow * 0.62); tip.doubleSided = true; group.add(tip);
+        sc.floaters.push({ mesh: tip, baseY: tip.position.y, phase: rnd() * TAU, spin: 0.004 + rnd() * 0.004, bob: 5 });
+      } else {
+        var ch = 90 + rnd() * 130, cr = 20 + rnd() * 12;
+        for (k = 0; k < 3; k++) {
+          var col = new THREE.Mesh(colGeo, k === 1 ? strataMats[0] : obMat2);
+          var cxx = x + Math.cos(k * 2.1) * 64, czz = z + Math.sin(k * 2.1) * 64;
+          var chh = ch * (k === 1 ? 0.62 : 1);
+          col.position.set(cxx, ns.terrainHeight(cxx, czz) + chh * 0.5 - 4, czz);
+          col.scale.set(cr, chh, cr); col.doubleSided = true; group.add(col);
+        }
+      }
+    }
+    // Wind-carved rock arches spanning the dunes.
+    var archGeo = new THREE.TorusGeometry(1, 0.16, 6, 22, Math.PI);
+    var archMat = new THREE.MeshBasicMaterial({ color: shade(th.warn, 0.58), fog: false });
+    for (i = 0; i < 8; i++) {
+      var aa = rnd() * TAU, ar = 760 + rnd() * 1900, ax = Math.cos(aa) * ar, az = Math.sin(aa) * ar;
+      if (!clearOfRoad(ax, az, 200)) continue;
+      var arch = new THREE.Mesh(archGeo, archMat);
+      arch.position.set(ax, ns.terrainHeight(ax, az) - 4, az); arch.scale.set(120 + rnd() * 90, 110 + rnd() * 70, 120 + rnd() * 90);
+      arch.rotation.y = rnd() * TAU; arch.doubleSided = true; group.add(arch);
+    }
+    // Drifting dust devils.
+    for (i = 0; i < 9; i++) {
+      var da = rnd() * TAU, dr = 500 + rnd() * 2000, dx2 = Math.cos(da) * dr, dz2 = Math.sin(da) * dr;
+      var dm = glowMat(th.warn, 0.20, true);
+      var devil = new THREE.Mesh(coneGeometry(1, 1, 10), dm);
+      devil.position.set(dx2, ns.terrainHeight(dx2, dz2) + 110, dz2);
+      devil.scale.set(60 + rnd() * 40, 240 + rnd() * 140, 60 + rnd() * 40); devil.doubleSided = true; group.add(devil);
+      sc.floaters.push({ mesh: devil, baseY: devil.position.y, phase: rnd() * TAU, spin: 0.02 + rnd() * 0.02, bob: 8 });
+    }
+  }
+
   function buildAtmosphere(env, group, sc, rnd) {
     var th = theme, i;
     var orbGeo = new THREE.SphereGeometry(1, 8, 6);
@@ -1340,16 +1920,269 @@
     var sc = { towers: [], beacons: [], floaters: [], orbs: [], rings: [], ribbons: [], billboards: [] };
     var group = new THREE.Object3D(); group.name = 'trackpack:scenery';
     env.scene.add(group);
-    buildTowers(env, group, sc, rnd);
     var back = theme.backdrop;
-    if (back === 'aurora') buildAuroraLandmarks(env, group, sc, rnd);
+    // Tower skylines belong to the urban worlds only (cosmos / cyber + legacy names).
+    var cityWorld = (back === 'aurora' || back === 'magma' || back === 'neon' || back === 'crystal' || back === 'solar' || back === 'cosmos' || back === 'cyber');
+    if (cityWorld) buildTowers(env, group, sc, rnd);
+    if (back === 'aurora' || back === 'cosmos') buildAuroraLandmarks(env, group, sc, rnd);
     else if (back === 'magma') buildMagmaLandmarks(env, group, sc, rnd);
-    else if (back === 'neon') buildNeonLandmarks(env, group, sc, rnd);
+    else if (back === 'volcano') buildVolcanoScenery(env, group, sc, rnd);
+    else if (back === 'neon' || back === 'cyber') buildNeonLandmarks(env, group, sc, rnd);
     else if (back === 'crystal') buildCryoLandmarks(env, group, sc, rnd);
     else if (back === 'solar') buildSolarLandmarks(env, group, sc, rnd);
+    else if (back === 'forest') buildForestScenery(env, group, sc, rnd);
+    else if (back === 'desert') buildDesertScenery(env, group, sc, rnd);
     buildAtmosphere(env, group, sc, rnd);
     return sc;
   }
+
+  /* ------------------------------------------------------------------ *
+   * v9 signature mechanics — visuals + per-frame gameplay rules
+   *   boostPads        : thermal vents (magma)      -> applyOverBoost
+   *   hazards          : sand pits (solar)          -> speed drag outside line
+   *   pulseGates       : checkpoint pulse (neon)    -> one surge per gate / lap
+   *   driftOvercharge  : drift physics override (cryo)
+   * ------------------------------------------------------------------ */
+
+  var _boostTexCache = null, _hazardTexCache = null;
+  function boostTexture(th) {
+    if (_boostTexCache) return _boostTexCache;
+    var W = 128, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    g.clearRect(0, 0, W, H);
+    // u = across the pad, v = along travel. Two forward chevrons per tile.
+    var bg = g.createLinearGradient(0, 0, W, 0);
+    bg.addColorStop(0, rgba(th.primary, 0.12)); bg.addColorStop(0.5, rgba(th.warn, 0.30)); bg.addColorStop(1, rgba(th.primary, 0.12));
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.fillStyle = rgba(th.warn, 0.9); g.fillRect(0, 0, 5, H); g.fillRect(W - 5, 0, 5, H);
+    g.fillStyle = rgba(th.primary, 0.55); g.fillRect(5, 0, 3, H); g.fillRect(W - 8, 0, 3, H);
+    for (var k = 0; k < 2; k++) {
+      var y = 64 + k * 128;
+      g.strokeStyle = rgba(0xfff3d6, 0.95); g.lineWidth = 15; g.lineJoin = 'miter'; g.lineCap = 'butt';
+      g.shadowColor = hex(th.warn); g.shadowBlur = 16;
+      g.beginPath(); g.moveTo(20, y + 46); g.lineTo(W / 2, y - 22); g.lineTo(W - 20, y + 46); g.stroke();
+    }
+    g.shadowBlur = 0;
+    _boostTexCache = canvasTexture(c, THREE.ClampToEdgeWrapping, THREE.RepeatWrapping);
+    return _boostTexCache;
+  }
+
+  function hazardTexture(th) {
+    if (_hazardTexCache) return _hazardTexCache;
+    var S = 256, c = document.createElement('canvas'); c.width = S; c.height = S;
+    var g = c.getContext('2d');
+    g.clearRect(0, 0, S, S);
+    g.save(); g.translate(S / 2, S / 2);
+    var bg = g.createRadialGradient(0, 0, 8, 0, 0, S * 0.48);
+    bg.addColorStop(0, 'rgba(16,8,3,0.97)'); bg.addColorStop(0.42, rgba(th.armor, 0.9));
+    bg.addColorStop(0.82, rgba(th.warn, 0.74)); bg.addColorStop(1, rgba(th.warn, 0));
+    g.fillStyle = bg; g.beginPath(); g.arc(0, 0, S * 0.48, 0, TAU); g.fill();
+    // Funnel swirl arms spiralling into the pit.
+    for (var a = 0; a < 5; a++) {
+      g.strokeStyle = rgba(a % 2 ? th.secondary : th.edge, 0.55); g.lineWidth = 4; g.lineCap = 'round';
+      g.beginPath();
+      for (var t = 0; t <= 30; t++) {
+        var ang = a * TAU / 5 + t * 0.13, rr = 8 + t * (S * 0.0145);
+        var px = Math.cos(ang) * rr, py = Math.sin(ang) * rr;
+        if (t === 0) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.stroke();
+    }
+    g.restore();
+    var tex = new THREE.Texture(c); tex.needsUpdate = true;
+    tex.wrapS = THREE.ClampToEdgeWrapping; tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+    // three r50 textures have no `.center`, so the swirl is spun by rotating the
+    // quad's UVs in place (see updateWorld) instead of `texture.rotation`.
+    _hazardTexCache = tex;
+    return _hazardTexCache;
+  }
+
+  /** Live UV objects of a quad geometry, so they can be animated in place. */
+  function quadUvs(geo) {
+    var out = [], f, k, v, face;
+    for (f = 0; f < geo.faceVertexUvs.length; f++) {
+      for (k = 0; k < geo.faceVertexUvs[f].length; k++) {
+        face = geo.faceVertexUvs[f][k];
+        for (v = 0; v < face.length; v++) out.push(face[v]);
+      }
+    }
+    return out;
+  }
+
+  /** Ground-hugging quad aligned to a pack data frame {x,z,tx,tz,rx,rz}. */
+  function quadOnDeck(o, length, width, lift, tex, name, opts) {
+    var y = deckAt(opts.heightData, opts.maps, o.x, o.z) + lift;
+    var hl = length * 0.5, hw = width * 0.5;
+    var geo = new THREE.Geometry();
+    geo.faceVertexUvs = [[]];
+    var corners = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]];
+    for (var i = 0; i < 4; i++) {
+      var a = corners[i][0], b = corners[i][1];
+      geo.vertices.push(new THREE.Vector3(o.x + o.tx * a + o.rx * b, y, o.z + o.tz * a + o.rz * b));
+    }
+    geo.faces.push(new THREE.Face3(0, 1, 2)); geo.faces.push(new THREE.Face3(0, 2, 3));
+    // u across the width (0..1), v along the length (0 rear .. 1 front).
+    geo.faceVertexUvs[0].push([new THREE.UV(0, 0), new THREE.UV(1, 0), new THREE.UV(1, 1)]);
+    geo.faceVertexUvs[0].push([new THREE.UV(0, 0), new THREE.UV(1, 1), new THREE.UV(0, 1)]);
+    geo.computeFaceNormals();
+    var mat = new THREE.MeshBasicMaterial({
+      map: tex, color: 0xffffff, transparent: true, opacity: opts.opacity == null ? 0.95 : opts.opacity,
+      blending: opts.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false, fog: false, side: THREE.DoubleSide
+    });
+    var mesh = new THREE.Mesh(geo, mat);
+    mesh.doubleSided = true; mesh.frustumCulled = false; mesh.name = name; mesh.renderOrder = 2;
+    opts.scene.add(mesh);
+    return { mesh: mesh, mat: mat, y: y };
+  }
+
+  /**
+   * Guarantee a local frame {tx,tz,rx,rz} on a mechanic descriptor. Packs built
+   * before v8.1 (and hand-written ones) may omit it; without a frame the hit /
+   * crossing tests below would evaluate to NaN and the mechanic could never
+   * fire, so derive the tangent from the nearest route segment instead.
+   */
+  function ensureFrame(o) {
+    if (!o) return o;
+    if (isFinite(o.tx) && isFinite(o.tz) && isFinite(o.rx) && isFinite(o.rz)) return o;
+    var route = (pack && pack.route) || [], best = 0, bestD = Infinity, i, d;
+    for (i = 0; i < route.length; i++) {
+      d = Math.hypot(Number(route[i][0]) - o.x, Number(route[i][1]) - o.z);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    var a = route[best] || [o.x, o.z - 1], b = route[(best + 1) % route.length] || [o.x, o.z + 1];
+    var tx = Number(b[0]) - Number(a[0]), tz = Number(b[1]) - Number(a[1]), len = Math.hypot(tx, tz) || 1;
+    o.tx = tx / len; o.tz = tz / len;
+    o.rx = -o.tz; o.rz = o.tx;
+    return o;
+  }
+
+  function buildMechanics(env, heightData, maps, tp) {
+    var mech = {
+      pads: [], hazards: [], gates: [], rings: [], physics: pack.physics || null,
+      stats: { vents: 0, pits: 0, pulses: 0 }, padHits: 0, hazardActive: false,
+      boostTex: null, hazardTex: null
+    };
+    var i, scene = env.scene;
+    // --- boost pads (thermal vents)
+    var pads = pack.boosts || [];
+    if (pads.length) {
+      var btex = boostTexture(theme);
+      btex.repeat.set(1, 2);
+      mech.boostTex = btex;
+      for (i = 0; i < pads.length; i++) {
+        var pd = ensureFrame(pads[i]);
+        var q = quadOnDeck(pd, pd.length, pd.halfWidth * 2, 0.36, btex, 'trackpack:boost:' + pd.id,
+          { scene: scene, heightData: heightData, maps: maps, additive: true, opacity: 0.9 });
+        var entry = { data: pd, mesh: q.mesh, mat: q.mat, cooldown: 0, flash: 0, phase: i * 0.8 };
+        mech.pads.push(entry); tp.boosts.push(entry);
+      }
+    }
+    // --- sand pits (hazards)
+    var hzs = pack.hazards || [];
+    if (hzs.length) {
+      var htex = hazardTexture(theme);
+      mech.hazardTex = htex;
+      for (i = 0; i < hzs.length; i++) {
+        var hd = ensureFrame(hzs[i]);
+        var qh = quadOnDeck(hd, hd.length + 8, hd.halfWidth * 2 + 14, 0.32, htex, 'trackpack:hazard:' + hd.id,
+          { scene: scene, heightData: heightData, maps: maps, additive: false, opacity: 0.92 });
+        var hentry = { data: hd, mesh: qh.mesh, mat: qh.mat, active: 0, phase: i * 1.1, spin: 0, uvs: quadUvs(qh.mesh.geometry) };
+        mech.hazards.push(hentry); tp.hazards.push(hentry);
+      }
+    }
+    // --- pulse gates: checkpoint rings that flare when they fire
+    var pgs = pack.pulseGates || [];
+    for (i = 0; i < pgs.length; i++) {
+      var pg = ensureFrame(pgs[i]);
+      var py = deckAt(heightData, maps, pg.x, pg.z);
+      var ringMat = new THREE.MeshBasicMaterial({ color: pg.color, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide });
+      var ring = new THREE.Mesh(new THREE.TorusGeometry(pack.halfWidth + 4.2, 1.5, 8, 44), ringMat);
+      ring.position.set(pg.x, py + 4.4, pg.z); ring.rotation.y = Math.atan2(pg.tx, pg.tz);
+      ring.doubleSided = true; ring.frustumCulled = false; ring.name = 'trackpack:pulse:' + pg.id;
+      scene.add(ring);
+      var haloMat = new THREE.MeshBasicMaterial({ color: pg.color, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide });
+      var halo = new THREE.Mesh(new THREE.TorusGeometry(pack.halfWidth + 9.2, 0.5, 6, 44), haloMat);
+      halo.position.copy(ring.position); halo.rotation.copy(ring.rotation); halo.doubleSided = true; halo.frustumCulled = false;
+      scene.add(halo);
+      var gentry = { data: pg, armed: true, cooldown: 0, flash: 0, prevSide: 0, phase: i * 1.3, ring: ring, halo: halo, mat: ringMat, haloMat: haloMat };
+      mech.gates.push(gentry); mech.rings.push(gentry); tp.pulseRings.push(gentry);
+    }
+    return mech;
+  }
+
+  /** Local frame coordinates of a world point in a pack data frame {x,z,tx,tz,rx,rz}. */
+  ns.objAlongLat = function (o, x, z) {
+    var dx = x - o.x, dz = z - o.z;
+    return { along: dx * o.tx + dz * o.tz, lat: dx * o.rx + dz * o.rz, dx: dx, dz: dz };
+  };
+
+  /**
+   * Per-frame signature-mechanic rules. `dt` is in 60 Hz frames (1 = 16.6 ms),
+   * the same unit as ShipControls.applyOverBoost's holdFrames.
+   */
+  ns.updateMechanics = function (tp, shipControls, dt) {
+    if (!tp || !pack || !shipControls) return null;
+    var mech = tp.mechanics;
+    if (!mech) return null;
+    var dtf = dt > 0 ? dt : 1, i;
+    // Track-specific drift physics override (cryo: overcharged drift gauge).
+    var phys = mech.physics;
+    if (phys) {
+      if (phys.driftChargeRate != null) shipControls.driftChargeRate = phys.driftChargeRate;
+      if (phys.driftMinCharge != null) shipControls.driftMinCharge = phys.driftMinCharge;
+    }
+    var pos = shipControls.dummy && shipControls.dummy.position;
+    if (!pos || !shipControls.active) return null;
+    var x = pos.x, z = pos.z, out = { pad: null, hazard: false, gate: null };
+    // --- thermal vents: entering a pad fires the surge and starts its 2 s cooldown
+    for (i = 0; i < mech.pads.length; i++) {
+      var p = mech.pads[i];
+      if (p.cooldown > 0) p.cooldown = Math.max(0, p.cooldown - dtf);
+      if (p.flash > 0) p.flash = Math.max(0, p.flash - dtf);
+      if (p.cooldown > 0) continue;
+      var lp = ns.objAlongLat(p.data, x, z);
+      if (Math.abs(lp.along) <= p.data.length * 0.5 && Math.abs(lp.lat) <= p.data.halfWidth && shipControls.speed > 0.25) {
+        shipControls.applyOverBoost(p.data.strength, p.data.holdFrames, 'vent');
+        p.cooldown = 120; p.flash = 14; mech.padHits++; mech.stats.vents++;
+        if (root.bkcore && bkcore.Audio && bkcore.Audio.play) bkcore.Audio.play('boost');
+        out.pad = p;
+      }
+    }
+    // --- sand pits: drag speed down to the retained floor while inside
+    var inHazard = false;
+    for (i = 0; i < mech.hazards.length; i++) {
+      var hz = mech.hazards[i];
+      var lh = ns.objAlongLat(hz.data, x, z);
+      var inside = Math.abs(lh.along) <= hz.data.length * 0.5 && Math.abs(lh.lat) <= hz.data.halfWidth;
+      hz.active = inside ? 1 : Math.max(0, hz.active - 0.06 * dtf);
+      if (inside) {
+        inHazard = true;
+        shipControls.speed = Math.max(hz.data.minSpeed, shipControls.speed - hz.data.drag * dtf / 60);
+      }
+    }
+    if (inHazard && !mech.hazardActive) mech.stats.pits++;
+    mech.hazardActive = inHazard;
+    out.hazard = inHazard;
+    // --- pulse gates: one forward plane crossing per gate per lap fires a surge
+    for (i = 0; i < mech.gates.length; i++) {
+      var g = mech.gates[i], gd = g.data;
+      if (g.cooldown > 0) g.cooldown = Math.max(0, g.cooldown - dtf);
+      if (g.flash > 0) g.flash = Math.max(0, g.flash - dtf);
+      var gx = x - gd.x, gz = z - gd.z;
+      var s = gx * gd.tx + gz * gd.tz, lat = gx * gd.rx + gz * gd.rz;
+      if (s < -2.5) g.armed = true;
+      if (g.armed && g.prevSide < 0 && s >= 0 && s < 14 && Math.abs(lat) <= pack.halfWidth + 12 && g.cooldown <= 0 && shipControls.speed > 0.4) {
+        shipControls.applyOverBoost(gd.amount, gd.holdFrames, 'pulse-gate');
+        g.armed = false; g.cooldown = 300; g.flash = 22; mech.stats.pulses++;
+        if (root.bkcore && bkcore.Audio && bkcore.Audio.play) bkcore.Audio.play('boost');
+        out.gate = g;
+      }
+      g.prevSide = s;
+    }
+    return out;
+  };
 
   /* ------------------------------------------------------------------ *
    * Public build/update entry points
@@ -1357,7 +2190,7 @@
 
   ns.buildWorld = function (env) {
     if (!pack || typeof THREE === 'undefined') return null;
-    var state = { arrows: [], barriers: [], road: null, sky: null, ground: null, scenery: null, time: 0 };
+    var state = { arrows: [], barriers: [], road: null, sky: null, ground: null, scenery: null, boosts: [], hazards: [], pulseRings: [], mechanics: null, time: 0 };
     state.sky = buildSky(env);
     state.ground = ns.buildGround(env);
     state.road = ns.buildRoad(env);
@@ -1365,6 +2198,7 @@
     state.arrows = ns.buildArrows(env, heightData, maps);
     state.barriers = ns.buildBarriers(env, heightData, maps);
     state.scenery = makeScenery(env);
+    state.mechanics = buildMechanics(env, heightData, maps, state);
     return state;
   };
 
@@ -1388,6 +2222,43 @@
         var bs = 1.0 + 0.22 * Math.sin(time * 0.1 + b.phase + k * 1.4);
         b.beacons[k].scale.set(bs, 1.25 * bs, bs);
         b.beacons[k].rotation.y = time * 0.035 + k;
+      }
+    }
+    // v9 signature mechanics visuals.
+    var mech = state.mechanics;
+    if (mech) {
+      if (mech.boostTex) mech.boostTex.offset.y -= dt * 0.055;
+      var bi, bh, ui, u0, v0, cs, sn;
+      for (bi = 0; bi < state.hazards.length; bi++) {
+        bh = state.hazards[bi];
+        // Spin the sand-pit swirl by rotating its UVs around the quad centre.
+        if (bh.uvs && bh.uvs.length) {
+          bh.spin += dt * 0.006;
+          cs = Math.cos(bh.spin); sn = Math.sin(bh.spin);
+          for (ui = 0; ui < bh.uvs.length; ui++) {
+            u0 = bh.uvs[ui].u - 0.5; v0 = bh.uvs[ui].v - 0.5;
+            bh.uvs[ui].u = 0.5 + u0 * cs - v0 * sn;
+            bh.uvs[ui].v = 0.5 + u0 * sn + v0 * cs;
+          }
+          bh.mesh.geometry.uvsNeedUpdate = true;
+        }
+      }
+      for (bi = 0; bi < state.boosts.length; bi++) {
+        bh = state.boosts[bi];
+        if (bh.cooldown > 0) bh.mat.opacity = 0.34 + 0.10 * Math.sin(time * 0.05 + bh.phase);
+        else bh.mat.opacity = 0.74 + 0.20 * Math.sin(time * 0.085 + bh.phase) + (bh.flash > 0 ? 0.05 * bh.flash : 0);
+      }
+      for (bi = 0; bi < state.hazards.length; bi++) {
+        bh = state.hazards[bi];
+        bh.mat.opacity = 0.82 + 0.10 * Math.sin(time * 0.04 + bh.phase) + bh.active * 0.08;
+      }
+      for (bi = 0; bi < state.pulseRings.length; bi++) {
+        bh = state.pulseRings[bi];
+        var fl = bh.flash > 0 ? bh.flash / 22 : 0;
+        bh.mat.opacity = Math.min(1, 0.66 + 0.24 * Math.sin(time * 0.055 + bh.phase) + 0.6 * fl);
+        bh.haloMat.opacity = Math.min(1, 0.28 + 0.16 * Math.sin(time * 0.04 + bh.phase) + 0.5 * fl);
+        var rs = 1 + 0.022 * Math.sin(time * 0.05 + bh.phase) + 0.07 * fl;
+        bh.ring.scale.set(rs, rs, 1); bh.halo.scale.set(rs, rs, 1);
       }
     }
     var sc = state.scenery, j, s;

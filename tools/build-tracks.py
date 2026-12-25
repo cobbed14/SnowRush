@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HexRush v8 — FIVE FUTURE CIRCUIT PACK generator.
+"""HexRush v9 — FIVE THEMED CIRCUIT PACK generator (1 legacy import + 4 redesigned).
 
 Builds five complete, independent race tracks from scratch (offline, deterministic):
 
@@ -14,7 +14,10 @@ Builds five complete, independent race tracks from scratch (offline, determinist
   * data-driven DIRECTION ARROWS around the lap (straight / left / right before
     bends + jump arrows before each kicker);
   * START / 3 CHECKPOINT / FINISH timing gates;
-  * futuristic THEME (palette, road pattern, sky backdrop key) unique per track.
+  * a fully authored THEME per track (volcano / cyber city / forest / desert / deep-space cosmos)
+    with its own road & ground pattern, sky backdrop, scenery set and signature gameplay mechanic
+    (boost pads, pulse gates, drift overcharge or sand hazards);
+  * legacy import: circuit 01 (aurora) is rebuilt from the v7 backup snapshot via build_legacy_aurora.py.
 
 Outputs
   client/public/hexgl/textures/tracks/<id>/{collision,height}.png
@@ -29,6 +32,7 @@ from pathlib import Path
 import hashlib
 import json
 import math
+import random
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -71,101 +75,76 @@ ELEV_FLOOR = 90.0
 ELEV_SPAN_MAX = 920.0
 ELEV_MIN_RANGE = 280.0
 ELEV_STEP = 2.0  # dense centreline sampling (world units) for the height field
+# v9: circuits 02-05 are seeded random loops. A seeded random draw also picks the
+# two circuits whose jumps + obstacles copy the original v7 aurora pattern.
+LEGACY_PATTERN_SEED = 20261226
+LEGACY_PATTERN = None  # attached by build_legacy_aurora.build_legacy_aurora()
 
 # --------------------------------------------------------------------------- #
 # Track specifications (routes are all topologically different)
 # --------------------------------------------------------------------------- #
 TRACKS = [
     {
-        "id": "aurora", "order": 1, "name": "AURORA VEIL", "nameZh": "极光回旋",
-        "subtitle": "冰蓝极光 · 双螺旋三层极光高架",
-        "tagline": "双层极光涡旋立体高架：外旋臂从 90 谷底盘旋爬升到 732 高空的极光平台，外环发卡折返后沿内旋臂俯冲回落（落差 642、最大坡度 16%）；四座能量闸只封住跳台走廊，可冲坡飞跃，也可从两侧宽车道直接绕行。",
-        "shape": "vortex", "align": "straightest",
-        "shapeParams": {"r0": 1080.0, "p": 640.0, "turns": 1, "handed": 1},
+        "id": "magma", "order": 2, "name": "CINDER CALDERA", "nameZh": "赤焰火山",
+        "subtitle": "火山熔岩 · 随机生成玄武岩环道",
+        "tagline": "由随机种子生成的火山口环道：非对称弯序穿过 90–612 的熔岩阶地（最大坡度 16%），没有任何规则的放射或镜像图形。本条沿用原始极光回旋的飞跃与障碍模式——四段 MAGLEAP 飞坡按原版的站位比例、弧高（160 / 140 / 125 / 100）与落点跨度排布，起步区左、右各设一座琥珀分流岛（原版胶囊剖面），不再立能量闸；六条熔岩喷流加速带保持不变（四段飞坡前各一条 + 两条长直道）。",
+        "shape": "random", "align": "straightest",
+        "shapeParams": {"seed": 13, "R0": 1750.0, "K": 14, "ncomp": 8, "amp": 0.80, "decay": 0.35, "calm": 0.62, "lo": 700.0, "hi": 2450.0},
         "elevation": {"base": 0.0, "terms": [
-            {"k": 1, "amp": 0.84, "phase": -2.45, "sharp": 2.75},
-            {"k": 3, "amp": 0.27, "phase": 1.7, "sharp": 2.88},
+            {"k": 1, "amp": 0.72, "phase": -1.4, "sharp": 1.5},
+            {"k": 2, "amp": 0.40, "phase": 0.5, "sharp": 1.7},
+            {"k": 4, "amp": 0.10, "phase": 0.3, "sharp": 1.5},
         ]},
-        "pattern": "hex", "backdrop": "aurora",
-        "halfWidth": 46.0, "arrowCount": 26,
-        "terrain": {"base": 70.0, "features": [
-            {"x": -520, "z": -520, "amount": 190, "rx": 780, "rz": 680},
-            {"x": 880, "z": 620, "amount": -62, "rx": 760, "rz": 560},
-            {"x": 1050, "z": -1320, "amount": 150, "rx": 660, "rz": 700},
-        ]},
-        "jumps": [
-            {"name": "AURORA LEAP", "nameZh": "极光飞跃", "tip": "长弧直道 · 冲坡越过能量闸", "focus": 0.115, "arc": 112, "chord": 600, "color": 0x4CECFF},
-            {"name": "ION VAULT", "nameZh": "离子跃迁", "tip": "S 弯出口 · 贴线起跳", "focus": 0.360, "arc": 118, "chord": 620, "color": 0x7B6CFF},
-            {"name": "POLAR SOAR", "nameZh": "极地腾空", "tip": "折返中段 · 保持极速", "focus": 0.605, "arc": 108, "chord": 580, "color": 0x53FFC8},
-            {"name": "VEIL DIVE", "nameZh": "光幕俯冲", "tip": "回旋出口 · 飞越最后屏障", "focus": 0.845, "arc": 114, "chord": 600, "color": 0x9C7BFF},
-        ],
-        "checkpoints": [
-            {"nameEn": "AURORA GATE", "nameZh": "极光门", "color": 0x4CECFF},
-            {"nameEn": "ION GATE", "nameZh": "离子门", "color": 0x7B6CFF},
-            {"nameEn": "POLAR GATE", "nameZh": "极地门", "color": 0x53FFC8},
-        ],
-        "theme": {
-            "pattern": "hex", "backdrop": "aurora",
-            "primary": 0x37E6FF, "secondary": 0x7B6CFF, "accent": 0x53FFC8, "edge": 0xBEF6FF,
-            "roadA": 0x07182B, "roadB": 0x0D2F4A, "roadLine": 0x7FE9FF,
-            "skyTop": 0x030A18, "skyMid": 0x0D2C4A, "skyBottom": 0x1D5A7A, "fog": 0x061423,
-            "armor": 0x0B2236, "warn": 0xFFB454,
-        },
-    },
-    {
-        "id": "magma", "order": 2, "name": "MAGMA RIFT", "nameZh": "熔核裂谷",
-        "subtitle": "熔岩赤橙 · 七刃旋涡熔岩阶地",
-        "tagline": "七刃熔核星环在旋涡力场中拧成逆时针旋臂，并在 90–610 的熔岩阶地间四起四落（落差 520、最大坡度 16%）；外刺直道与深陷折角连续交替，四座熔岩闸可飞跃亦可绕行。",
-        "shape": "star", "align": "straightest",
-        "shapeParams": {"Rmid": 1740.0, "A": 730.0, "k": 7, "phase": 0.0, "swirl": 0.38},
-        "elevation": {"base": 0.0, "terms": [
-            {"k": 4, "amp": 0.34, "phase": -1.09, "sharp": 2.02},
-            {"k": 1, "amp": 0.92, "phase": 2.49, "sharp": 3.71},
-            {"k": 2, "amp": 0.51, "phase": -2.96, "sharp": 3.4},
-        ]},
-        "pattern": "lava", "backdrop": "magma",
+        "pattern": "basalt", "backdrop": "volcano",
         "halfWidth": 48.0, "arrowCount": 26,
-        "terrain": {"base": 66.0, "features": [
-            {"x": -1150, "z": -120, "amount": 170, "rx": 680, "rz": 780},
-            {"x": 250, "z": 1100, "amount": -58, "rx": 900, "rz": 520},
-            {"x": 1250, "z": -520, "amount": 210, "rx": 640, "rz": 640},
+        "terrain": {"base": 64.0, "features": [
+            {"x": 0, "z": 0, "amount": 380, "rx": 980, "rz": 980},
+            {"x": -2050, "z": 900, "amount": 210, "rx": 520, "rz": 620},
+            {"x": 1750, "z": 1850, "amount": 190, "rx": 560, "rz": 520},
+            {"x": 1950, "z": -1650, "amount": -60, "rx": 700, "rz": 700},
         ]},
         "jumps": [
-            {"name": "EMBER LEAP", "nameZh": "余烬飞跃", "tip": "刃尖直道 · 冲坡越过熔闸", "focus": 0.118, "arc": 116, "chord": 610, "color": 0xFF6A2A},
-            {"name": "CINDER VAULT", "nameZh": "烬核跃迁", "tip": "折角出口 · 贴内线起跳", "focus": 0.362, "arc": 108, "chord": 590, "color": 0xFFC24D},
-            {"name": "INFERNO SOAR", "nameZh": "炼狱腾空", "tip": "星环外刺 · 飞越赤焰屏障", "focus": 0.606, "arc": 122, "chord": 630, "color": 0xFF3B3B},
-            {"name": "RIFT BREAK", "nameZh": "裂谷突破", "tip": "回旋直道 · 全速起跳", "focus": 0.848, "arc": 112, "chord": 600, "color": 0xFF8A3D},
+            {"name": "EMBER LEAP", "nameZh": "余烬飞跃", "tip": "原版飞跃模式 · 第 1 段（弧高 160）", "focus": 0.115, "arc": 114, "chord": 610, "color": 0xFF6A2A},
+            {"name": "CINDER VAULT", "nameZh": "烬核跃迁", "tip": "原版飞跃模式 · 第 2 段（弧高 140）", "focus": 0.360, "arc": 108, "chord": 590, "color": 0xFFC24D},
+            {"name": "INFERNO SOAR", "nameZh": "炼狱腾空", "tip": "原版飞跃模式 · 第 3 段（弧高 125）", "focus": 0.605, "arc": 120, "chord": 620, "color": 0xFF3B3B},
+            {"name": "RIFT BREAK", "nameZh": "裂谷突破", "tip": "原版飞跃模式 · 第 4 段（弧高 100）", "focus": 0.845, "arc": 112, "chord": 600, "color": 0xFF8A3D},
         ],
+        "mechanic": {
+            "type": "boostPads", "id": "thermal_vents", "nameEn": "THERMAL VENTS", "nameZh": "熔岩喷流",
+            "desc": "六条熔岩喷流加速带：踩中即获得短暂超频推进（+0.9 档、1.2 秒），每条喷流冷却 2 秒；四段飞跃前各有一条，另两条藏在长直道内侧线。",
+            "params": {"length": 84.0, "halfWidth": 15.0, "strength": 0.9, "holdFrames": 70, "freePads": 2},
+        },
         "checkpoints": [
             {"nameEn": "EMBER GATE", "nameZh": "余烬门", "color": 0xFF6A2A},
             {"nameEn": "CINDER GATE", "nameZh": "烬核门", "color": 0xFFC24D},
             {"nameEn": "MAGMA GATE", "nameZh": "熔岩门", "color": 0xFF3B3B},
         ],
         "theme": {
-            "pattern": "lava", "backdrop": "magma",
-            "primary": 0xFF6A2A, "secondary": 0xFFC24D, "accent": 0xFF3B3B, "edge": 0xFFD9A0,
-            "roadA": 0x16090A, "roadB": 0x2B1110, "roadLine": 0xFF8A3D,
-            "skyTop": 0x0A0306, "skyMid": 0x2A0A0A, "skyBottom": 0x6B1D0E, "fog": 0x1A0708,
-            "armor": 0x240D0C, "warn": 0xFFE066,
+            "pattern": "basalt", "backdrop": "volcano",
+            "primary": 0xFF5A1F, "secondary": 0xFFB03A, "accent": 0xFF2E1A, "edge": 0xFFE2B8,
+            "roadA": 0x140D0B, "roadB": 0x2B1813, "roadLine": 0xFF7A2E,
+            "skyTop": 0x150607, "skyMid": 0x45130A, "skyBottom": 0xD9541A, "fog": 0x23100B,
+            "armor": 0x2A1612, "warn": 0xFFE066,
         },
     },
     {
-        "id": "neon", "order": 3, "name": "NEON DISTRICT", "nameZh": "霓虹街区",
-        "subtitle": "紫粉霓虹 · 旋涡街区多层高架",
-        "tagline": "八条霓虹大道由直角街口串联并被旋涡力场整体扭转，高架在 90–401 的霓虹街区上空连续起伏六段（落差 311、最大坡度 16%），三处街块绕行凸角构成连续减速弯，四道激光闸可飞跃亦可绕行。",
+        "id": "neon", "order": 3, "name": "NEON METROPOLIS", "nameZh": "霓虹都会",
+        "subtitle": "赛博雨夜 · 棋盘街区霓虹高架",
+        "tagline": "雨夜赛博都会的八条双向大道被四处街块凸角切成交替直角减速弯，高架在 90–488 的楼宇间六次起落（落差 398、最大坡度 16%）。三座霓虹检查点门即脉冲门：每次干净穿过检查点都会触发 1.3 秒脉冲超频，把直线速度带进下一个街口；四道激光闸可飞跃亦可绕行。",
         "shape": "grid", "align": "straightest",
-        "shapeParams": {"half": 1440.0, "dz": 290.0, "passes": 8, "swirl": -0.30,
-                        "bumps": [[0, -480.0, 220.0, 120.0], [3, 260.0, 220.0, 120.0], [5, -200.0, 220.0, 120.0]]},
+        "shapeParams": {"half": 1480.0, "dz": 300.0, "passes": 8,
+                        "bumps": [[1, 340.0, 220.0, 130.0], [3, -200.0, 220.0, 130.0], [4, -520.0, 220.0, 130.0], [6, 300.0, 220.0, 130.0]]},
         "elevation": {"base": 0.0, "terms": [
-            {"k": 4, "amp": 0.25, "phase": 2.23, "sharp": 3.41},
-            {"k": 2, "amp": 0.94, "phase": 0.29, "sharp": 2.15},
+            {"k": 6, "amp": 0.30, "phase": 1.1, "sharp": 1.3},
+            {"k": 2, "amp": 0.45, "phase": -0.7, "sharp": 1.4},
+            {"k": 1, "amp": 0.35, "phase": 1.9, "sharp": 1.3},
         ]},
-        "pattern": "circuit", "backdrop": "neon",
+        "pattern": "cyber", "backdrop": "cyber",
         "halfWidth": 46.0, "arrowCount": 28,
         "terrain": {"base": 70.0, "features": [
-            {"x": -900, "z": 260, "amount": 150, "rx": 660, "rz": 760},
-            {"x": 420, "z": -420, "amount": -55, "rx": 760, "rz": 560},
-            {"x": 1350, "z": 720, "amount": 200, "rx": 640, "rz": 680},
+            {"x": -760, "z": 320, "amount": 90, "rx": 760, "rz": 820},
+            {"x": 620, "z": -380, "amount": 130, "rx": 700, "rz": 700},
+            {"x": 1250, "z": 760, "amount": -40, "rx": 800, "rz": 600},
         ]},
         "jumps": [
             {"name": "LASER LEAP", "nameZh": "激光飞跃", "tip": "霓虹大道 · 冲坡越过光闸", "focus": 0.115, "arc": 110, "chord": 600, "color": 0xFF3BD4},
@@ -173,94 +152,128 @@ TRACKS = [
             {"name": "SYNTH SOAR", "nameZh": "合成腾空", "tip": "街块绕行后 · 飞越光障", "focus": 0.605, "arc": 112, "chord": 600, "color": 0x7C4DFF},
             {"name": "GRID BREAK", "nameZh": "街区突破", "tip": "末段直道 · 全速腾空", "focus": 0.845, "arc": 110, "chord": 590, "color": 0xFF6BE1},
         ],
+        "mechanic": {
+            "type": "pulseGates", "id": "checkpoint_pulse", "nameEn": "PULSE GATES", "nameZh": "检查点脉冲",
+            "desc": "三座检查点门同时是脉冲门：向前穿过任一检查点即获得 +0.85 档、1.3 秒脉冲超频；同一扇门每圈只触发一次。",
+            "params": {"amount": 0.85, "holdFrames": 80},
+        },
         "checkpoints": [
             {"nameEn": "LASER GATE", "nameZh": "激光门", "color": 0xFF3BD4},
             {"nameEn": "PULSE GATE", "nameZh": "脉冲门", "color": 0x27E0FF},
             {"nameEn": "SYNTH GATE", "nameZh": "合成门", "color": 0x7C4DFF},
         ],
         "theme": {
-            "pattern": "circuit", "backdrop": "neon",
-            "primary": 0xFF3BD4, "secondary": 0x7C4DFF, "accent": 0x27E0FF, "edge": 0xD8C8FF,
-            "roadA": 0x0A0620, "roadB": 0x160C38, "roadLine": 0xFF6BE1,
-            "skyTop": 0x05021A, "skyMid": 0x1A0B46, "skyBottom": 0x3A1470, "fog": 0x0C0626,
-            "armor": 0x150A30, "warn": 0xFFE14D,
+            "pattern": "cyber", "backdrop": "cyber",
+            "primary": 0xFF2E88, "secondary": 0x18E0FF, "accent": 0xFFE14D, "edge": 0xE8F4FF,
+            "roadA": 0x090B11, "roadB": 0x161B26, "roadLine": 0x35E6FF,
+            "skyTop": 0x05060E, "skyMid": 0x131A33, "skyBottom": 0x4E2B63, "fog": 0x0B0E1A,
+            "armor": 0x1B2030, "warn": 0xFFD23F,
         },
     },
     {
-        "id": "cryo", "order": 4, "name": "CRYO CRESCENT", "nameZh": "霜晶新月",
-        "subtitle": "翠晶碧绿 · 五瓣旋涡晶花天梯",
-        "tagline": "五瓣霜晶旋花在 90–544 的晶脉上扭转内卷（落差 454、五峰五谷、最大坡度 16%）：花心半径最小、节奏最密，外瓣在峰谷之间连续爬升俯冲，四道晶闸可飞跃亦可绕行。",
-        "shape": "rose", "align": "straightest",
-        "shapeParams": {"R0": 1500.0, "d": 0.65, "k": 5, "phase": 0.35, "swirl": -0.3},
+        "id": "cryo", "order": 4, "name": "VERDANT MAW", "nameZh": "幽林秘境",
+        "subtitle": "萤光森林 · 随机生成林间环道",
+        "tagline": "由随机种子生成的林间环道：非对称弯序在古树巨根之间盘绕（90–385、落差约 295、最大坡度 16%），没有固定花环或对称瓣形。这里是漂移者的主场：漂移充能速度提升 70%、起漂门槛降低，松手 mini-boost 来得更快；四段 MAGLEAP 飞坡与四道藤蔓能量闸仍可飞越亦可走两侧宽车道。",
+        "shape": "random", "align": "straightest",
+        "shapeParams": {"seed": 78, "R0": 1750.0, "K": 14, "ncomp": 8, "amp": 0.80, "decay": 0.35, "calm": 0.62, "lo": 700.0, "hi": 2450.0},
         "elevation": {"base": 0.0, "terms": [
-            {"k": 5, "amp": 0.26, "phase": -0.25, "sharp": 2.4},
-            {"k": 1, "amp": 0.95, "phase": -0.46, "sharp": 3.63},
-            {"k": 3, "amp": 0.3, "phase": 1.85, "sharp": 3.37},
+            {"k": 5, "amp": 0.28, "phase": 0.85, "sharp": 1.4},
+            {"k": 2, "amp": 0.45, "phase": -1.15, "sharp": 1.5},
+            {"k": 1, "amp": 0.28, "phase": 0.35, "sharp": 1.4},
         ]},
-        "pattern": "crystal", "backdrop": "crystal",
+        "pattern": "moss", "backdrop": "forest",
         "halfWidth": 46.0, "arrowCount": 24,
-        "terrain": {"base": 68.0, "features": [
-            {"x": -260, "z": 80, "amount": -56, "rx": 560, "rz": 560},
-            {"x": 900, "z": -760, "amount": 205, "rx": 700, "rz": 580},
-            {"x": 760, "z": 880, "amount": 160, "rx": 680, "rz": 540},
+        "terrain": {"base": 66.0, "features": [
+            {"x": 0, "z": 0, "amount": -70, "rx": 900, "rz": 900},
+            {"x": -1020, "z": 620, "amount": 230, "rx": 720, "rz": 780},
+            {"x": 1120, "z": -520, "amount": 200, "rx": 700, "rz": 660},
+            {"x": 420, "z": 1420, "amount": 160, "rx": 640, "rz": 600},
         ]},
         "jumps": [
-            {"name": "JADE LEAP", "nameZh": "翡翠飞跃", "tip": "花环外瓣 · 冲坡越过晶闸", "focus": 0.116, "arc": 112, "chord": 590, "color": 0x2DFFB0},
-            {"name": "PRISM VAULT", "nameZh": "棱镜跃迁", "tip": "花瓣折口 · 贴线起跳", "focus": 0.360, "arc": 118, "chord": 610, "color": 0x22C7FF},
-            {"name": "FROST SOAR", "nameZh": "霜晶腾空", "tip": "花心回旋 · 飞越晶障", "focus": 0.606, "arc": 110, "chord": 590, "color": 0xB6FFE8},
-            {"name": "SHARD DIVE", "nameZh": "碎晶俯冲", "tip": "外瓣直道 · 全速起跳", "focus": 0.846, "arc": 114, "chord": 600, "color": 0x6DFFE0},
+            {"name": "JADE LEAP", "nameZh": "翡翠飞跃", "tip": "林间环道 · 冲坡越过藤闸", "focus": 0.116, "arc": 112, "chord": 590, "color": 0x58E07A},
+            {"name": "PRISM VAULT", "nameZh": "棱镜跃迁", "tip": "随机弯序 · 贴线起跳", "focus": 0.360, "arc": 118, "chord": 610, "color": 0xF2C14E},
+            {"name": "FROST SOAR", "nameZh": "林冠腾空", "tip": "林冠起伏 · 飞越藤障", "focus": 0.606, "arc": 110, "chord": 590, "color": 0x9BFF6A},
+            {"name": "SHARD DIVE", "nameZh": "落叶俯冲", "tip": "外段直道 · 全速起跳", "focus": 0.846, "arc": 114, "chord": 600, "color": 0x6DFFB0},
         ],
+        "physics": {"driftChargeRate": 0.034, "driftMinCharge": 0.24},
+        "mechanic": {
+            "type": "driftOvercharge", "id": "drift_overcharge", "nameEn": "DRIFT OVERCHARGE", "nameZh": "藤脉回流",
+            "desc": "森林赛道的漂移充能速率由 0.020 提升到 0.034（×1.7），起漂门槛由 0.30 降到 0.24：更短的漂移即可换来 mini-boost，但基础极速与其他赛道一致。",
+            "params": {"driftChargeRate": 0.034, "driftMinCharge": 0.24},
+        },
         "checkpoints": [
-            {"nameEn": "JADE GATE", "nameZh": "翡翠门", "color": 0x2DFFB0},
-            {"nameEn": "PRISM GATE", "nameZh": "棱镜门", "color": 0x22C7FF},
-            {"nameEn": "FROST GATE", "nameZh": "霜晶门", "color": 0xB6FFE8},
+            {"nameEn": "JADE GATE", "nameZh": "翡翠门", "color": 0x58E07A},
+            {"nameEn": "PRISM GATE", "nameZh": "棱镜门", "color": 0xF2C14E},
+            {"nameEn": "FROST GATE", "nameZh": "林冠门", "color": 0x9BFF6A},
         ],
         "theme": {
-            "pattern": "crystal", "backdrop": "crystal",
-            "primary": 0x2DFFB0, "secondary": 0x22C7FF, "accent": 0xB6FFE8, "edge": 0xD9FFF2,
-            "roadA": 0x041713, "roadB": 0x0A2F28, "roadLine": 0x58FFC8,
-            "skyTop": 0x02110F, "skyMid": 0x07302C, "skyBottom": 0x0F5C4D, "fog": 0x051B18,
-            "armor": 0x0B2A25, "warn": 0xD8FF7A,
+            "pattern": "moss", "backdrop": "forest",
+            "primary": 0x58E07A, "secondary": 0xF2C14E, "accent": 0x9BFF6A, "edge": 0xE6FFD8,
+            "roadA": 0x0E1A12, "roadB": 0x1D3222, "roadLine": 0x9BE37A,
+            "skyTop": 0x0A2320, "skyMid": 0x1F5042, "skyBottom": 0xE8B25E, "fog": 0x16302A,
+            "armor": 0x27361F, "warn": 0xFFD86B,
         },
     },
     {
-        "id": "solar", "order": 5, "name": "SOLAR PORT", "nameZh": "金曜星港",
-        "subtitle": "鎏金琥珀 · 旋涡星港轨道天梯",
-        "tagline": "八臂对接星港环道在旋涡力场中缓缓扭转，沿 90–399 的七层轨道层叠升降（落差 309、最大坡度 16%）：齿环外环与径向泊位长臂交错起伏，臂端 180° 发卡折返，四道轨道闸可飞跃亦可绕行。",
-        "shape": "cog", "align": "straightest",
-        "shapeParams": {"R_base": 1580.0, "R_tip": 2390.0, "teeth": 8, "tooth_w": 300.0, "ring_lobe": 35.0, "ring_k": 12, "swirl": -0.28},
+        "id": "solar", "order": 5, "name": "DUNE EMPIRE", "nameZh": "流金沙海",
+        "subtitle": "烈日沙海 · 六瓣回旋沙丘花环",
+        "tagline": "六瓣回旋沙丘花环在烈日下舒展：每瓣外缘扫上沙丘脊线，瓣间深谷回落到 90 沙谷，风蚀旋剪把六条花瓣扭成螺旋沙纹（落差约 365、最大坡度 16%），是全场平均速度最高的赛道。六个流沙陷坑埋在每瓣急弯外侧的宽线上——贴内线走可完全避开，贪宽线则会被每秒 1.6 档地拖慢；四道岩闸可飞跃亦可绕行。",
+        "shape": "rose", "align": "straightest",
+        "shapeParams": {"R0": 1500.0, "d": 0.52, "k": 6, "phase": 0.2, "swirl": 0.35},
         "elevation": {"base": 0.0, "terms": [
-            {"k": 6, "amp": 0.26, "phase": 2.29, "sharp": 2.12},
-            {"k": 2, "amp": 0.56, "phase": -2.53, "sharp": 3.81},
-            {"k": 3, "amp": 0.26, "phase": -2.83, "sharp": 3.65},
+            {"k": 3, "amp": 0.55, "phase": 0.5, "sharp": 1.3},
+            {"k": 2, "amp": 0.42, "phase": 1.0, "sharp": 1.4},
+            {"k": 1, "amp": 0.30, "phase": 0.2, "sharp": 1.4},
         ]},
-        "pattern": "solar", "backdrop": "solar",
+        "pattern": "sand", "backdrop": "desert",
         "halfWidth": 50.0, "arrowCount": 24,
         "terrain": {"base": 64.0, "features": [
-            {"x": -600, "z": -420, "amount": 195, "rx": 760, "rz": 640},
-            {"x": 900, "z": 420, "amount": -56, "rx": 820, "rz": 540},
-            {"x": -900, "z": 700, "amount": 150, "rx": 660, "rz": 640},
+            {"x": -820, "z": -820, "amount": 150, "rx": 900, "rz": 720},
+            {"x": 920, "z": 700, "amount": -62, "rx": 900, "rz": 800},
+            {"x": 620, "z": -1240, "amount": 220, "rx": 660, "rz": 620},
+            {"x": -1180, "z": 880, "amount": 170, "rx": 640, "rz": 620},
         ]},
         "jumps": [
-            {"name": "HELIOS LEAP", "nameZh": "日冕飞跃", "tip": "星港泊位 · 冲坡越过金闸", "focus": 0.116, "arc": 118, "chord": 620, "color": 0xFFC247},
-            {"name": "ORBIT VAULT", "nameZh": "轨道跃迁", "tip": "齿环外弧 · 贴线起跳", "focus": 0.360, "arc": 112, "chord": 600, "color": 0xFF8A2B},
-            {"name": "NOVA SOAR", "nameZh": "新星腾空", "tip": "泊位入口 · 飞越轨道屏障", "focus": 0.605, "arc": 124, "chord": 640, "color": 0xFFF0B0},
-            {"name": "PORT BREAK", "nameZh": "星港突破", "tip": "齿环回程 · 全速腾空", "focus": 0.846, "arc": 116, "chord": 610, "color": 0xFFD36B},
+            {"name": "HELIOS LEAP", "nameZh": "日冕飞跃", "tip": "沙海外弧 · 冲坡越过岩闸", "focus": 0.116, "arc": 116, "chord": 610, "color": 0xFFB347},
+            {"name": "ORBIT VAULT", "nameZh": "轨道跃迁", "tip": "沙脊直道 · 贴线起跳", "focus": 0.360, "arc": 112, "chord": 600, "color": 0x2EC4B6},
+            {"name": "NOVA SOAR", "nameZh": "新星腾空", "tip": "内圈回旋 · 飞越岩障", "focus": 0.605, "arc": 122, "chord": 630, "color": 0xFFE08A},
+            {"name": "DUNE BREAK", "nameZh": "沙丘突破", "tip": "回程沙谷 · 全速腾空", "focus": 0.846, "arc": 114, "chord": 600, "color": 0xFFD36B},
         ],
+        "mechanic": {
+            "type": "hazards", "id": "sand_pits", "nameEn": "SAND PITS", "nameZh": "流沙陷坑",
+            "desc": "六个流沙陷坑（80×20 世界单位）位于急弯外侧的宽线上：驶入后每帧被拖慢 1.6 档/秒（最低保留 0.35 档），贴内线过弯可完全避开。",
+            "params": {"count": 6, "length": 80.0, "halfWidth": 10.0, "drag": 1.6, "minSpeed": 0.35},
+        },
         "checkpoints": [
-            {"nameEn": "HELIOS GATE", "nameZh": "日冕门", "color": 0xFFC247},
-            {"nameEn": "ORBIT GATE", "nameZh": "轨道门", "color": 0xFF8A2B},
-            {"nameEn": "NOVA GATE", "nameZh": "新星门", "color": 0xFFF0B0},
+            {"nameEn": "HELIOS GATE", "nameZh": "日冕门", "color": 0xFFB347},
+            {"nameEn": "ORBIT GATE", "nameZh": "绿洲门", "color": 0x2EC4B6},
+            {"nameEn": "NOVA GATE", "nameZh": "新星门", "color": 0xFFE08A},
         ],
         "theme": {
-            "pattern": "solar", "backdrop": "solar",
-            "primary": 0xFFC247, "secondary": 0xFF8A2B, "accent": 0xFFF0B0, "edge": 0xFFF5D6,
-            "roadA": 0x140F06, "roadB": 0x2C2009, "roadLine": 0xFFD36B,
-            "skyTop": 0x04050F, "skyMid": 0x1A1330, "skyBottom": 0x6A4310, "fog": 0x120C08,
-            "armor": 0x1D1608, "warn": 0xFF7043,
+            "pattern": "sand", "backdrop": "desert",
+            "primary": 0xFFB347, "secondary": 0x2EC4B6, "accent": 0xFFE08A, "edge": 0xFFF3D0,
+            "roadA": 0x3A2A17, "roadB": 0x6B4B26, "roadLine": 0xFFE0A0,
+            "skyTop": 0x1E6FB8, "skyMid": 0x63B7E8, "skyBottom": 0xF7D9A0, "fog": 0xE0B77A,
+            "armor": 0x6B4A28, "warn": 0xFF6B35,
         },
     },
 ]
+
+
+
+def legacy_pattern_ids():
+    """Seeded original-pattern pick retained from v9.0: the draw over the four
+    formerly-random circuits (magma, neon, cryo, solar) picks magma + neon; neon was
+    restored to its original symmetric grid layout in v9.1, so magma is the circuit
+    that keeps the original v7 aurora jump + obstacle pattern."""
+    draw_pool = sorted(["magma", "neon", "cryo", "solar"])
+    rng = random.Random(LEGACY_PATTERN_SEED)
+    picked = sorted(rng.sample(draw_pool, 2))
+    random_ids = {s["id"] for s in TRACKS if s["shape"] == "random"}
+    active = [i for i in picked if i in random_ids]
+    assert active and all(i in random_ids for i in active)
+    return active
+
 
 
 # --------------------------------------------------------------------------- #
@@ -503,13 +516,44 @@ def swirl_dense(pts, k, rref=1000.0):
     return np.stack([r * np.cos(phi), r * np.sin(phi)], axis=1)
 
 
+def wreath_dense(R=1980.0, A=430.0, k=11, phase=0.4, squash=1.0, samples=7000):
+    """Organic wavy ring: radius breathes around a circle k times -> sinuous garland
+    of S-bends with no straight, no self-crossing (forest canopy wreath)."""
+    th = np.linspace(0.0, 2.0 * np.pi, samples, endpoint=False)
+    r = R + A * np.sin(k * th + phase)
+    return np.stack([r * np.cos(th), r * np.sin(th) * squash], axis=1)
+
+
+def random_dense(seed=1, R0=1750.0, K=14, ncomp=8, amp=0.80, decay=0.35, calm=0.62,
+                 lo=700.0, hi=2450.0, samples=2400):
+    """Seeded random closed circuit: a sum of randomly chosen harmonics (k in 3..K,
+    random phase, random amplitude) modulates the radius around a circle. Every
+    seed yields an organic, asymmetric loop with no mirror / rotational symmetry;
+    one calm launch sector (|theta| < calm) keeps a clean start straight."""
+    rng = random.Random(int(seed))
+    th = np.linspace(0.0, 2.0 * np.pi, int(samples), endpoint=False)
+    w = np.arctan2(np.sin(th), np.cos(th))
+    env = 1.0 - np.exp(-(w / float(calm)) ** 2)
+    raw = np.zeros_like(th)
+    for _ in range(int(ncomp)):
+        k = rng.randint(3, int(K))
+        ph = rng.uniform(0.0, 2.0 * np.pi)
+        a = float(amp) * rng.uniform(0.5, 1.0) / (k ** float(decay))
+        raw += a * np.cos(k * th + ph)
+    r = np.clip(float(R0) * (1.0 + raw * env), float(lo), float(hi))
+    return np.stack([r * np.cos(th), r * np.sin(th)], axis=1)
+
+
 SHAPES = {
     "serpentine": serpentine_dense,
+    "wreath": wreath_dense,
+    "dunespiral": spiral_double_dense,
     "grid": grid_dense,
     "cog": cog_dense,
     "rose": rose_dense,
     "star": star_dense,
     "vortex": spiral_double_dense,
+    "random": random_dense,
 }
 
 
@@ -859,6 +903,123 @@ def build_jumps(spec, route, terrain, half_width, arc_len):
     return ramps, barriers
 
 
+def build_jumps_legacy(spec, route, terrain, half_width, arc_len, pattern):
+    """Original v7 MAGLEAP layout rebuilt on a random loop: identical lip stations,
+    target spans (fraction of the lap), arcs and ramp block (length 64 / halfWidth 15 /
+    rise 12). No bulwark walls: the original obstacle set is the two lane dividers."""
+    n = len(route) - 1
+    deck = terrain["deck"]
+    cfg = pattern["ramp"]
+    length, rise, rampHalf = float(cfg["length"]), float(cfg["rise"]), float(cfg["halfWidth"])
+    min_launch = float(cfg.get("minLaunchSpeed", JUMP["minLaunchSpeed"]))
+    cruise = float(cfg.get("cruiseSpeed", JUMP["cruiseSpeed"]))
+    min_frames = float(cfg.get("minFlightFrames", JUMP["minFlightFrames"]))
+    max_frames = float(cfg.get("maxFlightFrames", JUMP["maxFlightFrames"]))
+    ramps = []
+    for ji, pj in enumerate(pattern["jumps"]):
+        jd = spec["jumps"][ji]
+        s_lip = float(pj["station"]) % 1.0
+        s_foot = (s_lip - length / arc_len) % 1.0
+        foot = route_at(route, s_foot)
+        lip = route_at(route, s_lip)
+        direction = unit(lip - foot)
+        right = right_of(direction)
+        prev_right = right_of(route_tan(route, s_foot))
+        assert float(np.dot(right, prev_right)) >= 0.0, f"{spec['id']}: legacy jump {ji} frame flipped"
+        # Landing target: same forward side of the lap as the original span, but
+        # the straight-line chord is matched to the original jump's chord
+        # (1113.3 / 855.2 / 948.4 / 1106.4 world units), so flight length, duration
+        # and cruise speed reproduce the v7 MAGLEAP feel on the new layout.
+        # chord scaled with lap length so the jump spans the same fraction of the
+        # circuit as the original (1113.3 / 855.2 / 948.4 / 1106.4 on 32106.8 u).
+        want_chord = float(pj["chord"]) * arc_len / float(pattern["lapLength"])
+        hint = float(pj["targetDelta"])
+        best_t = None
+        for dd in np.arange(0.011, min(0.20, hint * 1.30), 0.0004):
+            p = route_at(route, (s_lip + float(dd)) % 1.0)
+            ch = float(np.linalg.norm(p - lip))
+            score = abs(ch - want_chord) + 80.0 * abs(float(dd) - hint)
+            if best_t is None or score < best_t[0]:
+                best_t = (score, float(dd), float(ch))
+        # local refinement
+        base_d = best_t[1]
+        for dd in np.linspace(base_d - 0.0004, base_d + 0.0004, 17):
+            if dd <= 0.0 or dd >= 0.25:
+                continue
+            p = route_at(route, (s_lip + float(dd)) % 1.0)
+            ch = float(np.linalg.norm(p - lip))
+            score = abs(ch - want_chord) + 80.0 * abs(float(dd) - hint)
+            if score < best_t[0]:
+                best_t = (score, float(dd), float(ch))
+        target_delta = best_t[1]
+        s_target = (s_lip + target_delta) % 1.0
+        target = route_at(route, s_target)
+        assert abs(float(np.linalg.norm(target - lip)) - want_chord) < 45.0, \
+            f"{spec['id']}: legacy jump {ji} cannot match chord {want_chord:.0f} (got {best_t[2]:.0f})"
+        tgt_tan = route_tan(route, s_target)
+        foot_deck = float(deck(foot[0], foot[1]))
+        lip_deck = float(deck(lip[0], lip[1]))
+        target_deck = float(deck(target[0], target[1]))
+        chord_old = float(np.linalg.norm(lip - foot))
+        cp1 = lip + direction * chord_old * 0.34
+        cp2 = target - tgt_tan * chord_old * 0.40
+        path_len = bezier_length(lip, cp1, cp2, target)
+        frames = int(math.floor(max(min_frames, min(max_frames, path_len / cruise)) + 0.5))
+        flight_speed = path_len / frames
+        land_idx = int(round(s_target * n)) % n
+        ramps.append({
+            "id": f"{spec['id']}-jump-{ji + 1}", "index": ji, "jumpId": f"jump-{ji + 1}",
+            "legacyId": pj.get("legacyId"), "legacyPattern": True,
+            "name": jd["name"], "nameZh": jd["nameZh"], "tip": jd["tip"], "color": jd["color"],
+            "station": round(s_lip, 8), "footStation": round(s_foot, 8), "targetStation": round(s_target, 8),
+            "targetDelta": round(target_delta, 6), "patternTargetDelta": round(hint, 6),
+            "x": r4(lip[0]), "z": r4(lip[1]),
+            "foot": {"x": r4(foot[0]), "z": r4(foot[1]), "y": r4(foot_deck)},
+            "lip": {"x": r4(lip[0]), "z": r4(lip[1]), "y": r4(lip_deck)},
+            "target": {"x": r4(target[0]), "z": r4(target[1]), "y": r4(target_deck)},
+            "dir": {"x": r6(direction[0]), "z": r6(direction[1])},
+            "right": {"x": r6(right[0]), "z": r6(right[1])},
+            "cp1": {"x": r4(cp1[0]), "z": r4(cp1[1])},
+            "cp2": {"x": r4(cp2[0]), "z": r4(cp2[1])},
+            "landingDir": {"x": r6(tgt_tan[0]), "z": r6(tgt_tan[1]), "index": land_idx},
+            "halfWidth": rampHalf, "length": length, "rise": rise, "arc": int(pj["arc"]),
+            "chord": r4(float(np.linalg.norm(target - lip))),
+            "pathLength": r4(path_len), "flightFrames": frames, "flightSpeed": r4(flight_speed),
+            "footDeck": r4(foot_deck), "lipDeck": r4(lip_deck), "targetDeck": r4(target_deck),
+            "launchDeckY": r4(lip_deck + rise + 0.18),
+            "barrierId": None,
+        })
+    ramps.sort(key=lambda r: r["station"])
+    for i, r in enumerate(ramps):
+        r["index"] = i
+        r["jumpId"] = f"jump-{i + 1}"
+    return ramps
+
+
+def build_dividers(spec, route, half_width, arc_len, pattern):
+    """Two original v7 lane-divider capsules (left first, then right), anchored at
+    the same metric offsets after the start grid as v7 aurora (357.65 / 576.75 u).
+    Profile keeps v7's inner 24 / radius 11 / apron 7 / topHeight 3.4; the outer
+    edge is clipped to the new road half-width (outer = halfWidth - 1)."""
+    prof = pattern["obstacleProfile"]
+    out = []
+    for i, ob in enumerate(pattern["obstacles"]):
+        station = (float(ob["gridDistance"]) / arc_len) % 1.0
+        p = route_at(route, station)
+        t = route_tan(route, station, df=0.0010)
+        rx, rz = float(t[1]), -float(t[0])
+        outer = round(half_width - 1.0, 2)
+        out.append({
+            "id": ob["id"], "index": i, "side": int(ob["side"]), "station": round(station, 8),
+            "routeIndex": round(station * (len(route) - 1), 2), "gridDistance": round(float(ob["gridDistance"]), 2),
+            "x": r4(p[0]), "z": r4(p[1]), "tx": r6(t[0]), "tz": r6(t[1]), "rx": r6(rx), "rz": r6(rz),
+            "inner": float(prof["inner"]), "outer": outer, "radius": float(prof["radius"]),
+            "topHeight": float(prof["topHeight"]), "apron": float(prof["apron"]),
+            "anchorOuter": round(outer + 2.0, 2), "pattern": "legacy_dividers",
+        })
+    return out
+
+
 def build_arrows(spec, route, arc_len, half_width, ramps):
     n = len(route) - 1
     items = []
@@ -951,6 +1112,146 @@ def build_arrows(spec, route, arc_len, half_width, ramps):
     return items
 
 
+def build_boosts(spec, route, terrain, half_width, arc_len, ramps, gate_stations, dividers=()):
+    """Signature mechanic type `boostPads`: glowing boost strips. One feeds every kicker,
+    the rest sit on safe straights (kept clear of gates, ramps and bulwark walls)."""
+    mech = spec.get("mechanic") or {}
+    if mech.get("type") != "boostPads":
+        return []
+    prm = mech["params"]
+    length, hw = float(prm["length"]), float(prm["halfWidth"])
+    strength, hold = float(prm["strength"]), int(prm["holdFrames"])
+    pads, blocked = [], []
+
+    def add(station, tag):
+        s = station % 1.0
+        p = route_at(route, s)
+        t = route_tan(route, s, df=0.0010)
+        r = right_of(t)
+        pads.append({
+            "id": f"boost-{len(pads) + 1}", "tag": tag, "station": round(s, 8),
+            "x": r4(p[0]), "z": r4(p[1]), "tx": r6(t[0]), "tz": r6(t[1]), "rx": r6(r[0]), "rz": r6(r[1]),
+            "length": round(length, 2), "halfWidth": round(hw, 2),
+            "strength": strength, "holdFrames": hold, "color": spec["theme"]["warn"],
+        })
+
+    # Jump-feeding vents: the pad ends 16 units before the kicker foot.
+    for rp in ramps:
+        s = (rp["footStation"] - (length + 16.0) / arc_len) % 1.0
+        add(s, rp["jumpId"])
+        blocked.append(s)
+        blocked.append(rp["footStation"])
+        blocked.append(rp["targetStation"])
+        blocked.append(rp["station"])
+
+    def far_from_props(s):
+        for st in blocked:
+            if cyc_dist(st, s) * arc_len < 100.0:
+                return False
+        for g in gate_stations:
+            if cyc_dist(g, s) * arc_len < 120.0:
+                return False
+        for dv in dividers:
+            if cyc_dist(dv["station"], s) * arc_len < 160.0:
+                return False
+        for pd in pads:
+            if cyc_dist(pd["station"], s) * arc_len < 160.0:
+                return False
+        return True
+
+    # Free pads: scan the calmest stations of the lap.
+    _rad, kappa = radius_array(route[:-1])
+    want = int(prm.get("freePads", 0))
+    order = np.argsort(kappa)
+    for idx in order[:: max(1, len(order) // 400)]:
+        if want <= 0:
+            break
+        s = (float(idx) + 0.5) / float(len(route) - 1)
+        if not far_from_props(s):
+            continue
+        add(s, "straight")
+        blocked.append(s)
+        want -= 1
+    assert want <= 0, f"{spec['id']}: not enough room for {prm.get('freePads', 0)} free boost pads"
+    pads.sort(key=lambda d: d["station"])
+    for i, pd in enumerate(pads):
+        pd["id"] = f"boost-{i + 1}"
+    return pads
+
+
+def build_pulse_gates(spec, checkpoints):
+    """Signature mechanic type `pulseGates`: passing a sector checkpoint fires a boost."""
+    mech = spec.get("mechanic") or {}
+    if mech.get("type") != "pulseGates":
+        return []
+    prm = mech["params"]
+    # The runtime (hexrush-trackpack.js updateMechanics) needs the gate's local frame:
+    # tx/tz = direction of travel through the ring, rx/rz = across the road. Without
+    # them the crossing test computes NaN and the gate can never fire.
+    return [{
+        "id": f"pulse-{i + 1}", "gateId": c["id"], "station": c["station"], "x": c["x"], "z": c["z"],
+        "tx": c["tx"], "tz": c["tz"], "rx": c["rx"], "rz": c["rz"],
+        "amount": float(prm["amount"]), "holdFrames": int(prm["holdFrames"]), "color": spec["theme"]["accent"],
+    } for i, c in enumerate(checkpoints)]
+
+
+def build_hazards(spec, route, half_width, arc_len, ramps, gate_stations, dividers=()):
+    """Signature mechanic type `hazards`: sand pits on the OUTSIDE of the tightest corners.
+    Hugging the inside line avoids them completely; drifting wide costs speed."""
+    mech = spec.get("mechanic") or {}
+    if mech.get("type") != "hazards":
+        return []
+    prm = mech["params"]
+    n = len(route) - 1
+    count, length, hw = int(prm["count"]), float(prm["length"]), float(prm["halfWidth"])
+    drag, min_speed = float(prm["drag"]), float(prm["minSpeed"])
+    _rad, kappa = radius_array(route[:-1])
+    # turn sign at each station: >0 turning right (towards +right), <0 turning left
+    t1 = np.array([route_tan(route, i / float(n), df=0.0008) for i in range(0, n, 2)])
+    t2 = np.array([route_tan(route, (i / float(n) + 90.0 / arc_len) % 1.0, df=0.0008) for i in range(0, n, 2)])
+    cross = t1[:, 0] * t2[:, 1] - t1[:, 1] * t2[:, 0]
+    ks = kappa[::2]
+    skip = []
+    for rp in ramps:
+        skip += [rp["footStation"], rp["station"], rp["targetStation"]]
+    for dv in dividers:
+        skip.append(dv["station"])
+    cand = []
+    for i in np.argsort(-ks):
+        s = (float(i) * 2.0) / float(n)
+        if abs(cross[i]) < 0.16:
+            continue
+        if any(cyc_dist(s, st) * arc_len < 240.0 for st in skip):
+            continue
+        if any(cyc_dist(s, g) * arc_len < 200.0 for g in gate_stations):
+            continue
+        if any(cyc_dist(s, h["station"]) * arc_len < 900.0 for h in cand):
+            continue
+        cand.append({"station": s, "outside": -1.0 if cross[i] > 0 else 1.0})
+        if len(cand) >= count:
+            break
+    assert len(cand) == count, f"{spec['id']}: only found {len(cand)}/{count} hazard corners"
+    hazards = []
+    for i, c in enumerate(cand):
+        s = c["station"]
+        p = route_at(route, s)
+        t = route_tan(route, s, df=0.0010)
+        r = right_of(t)
+        # lateral offset from centreline: outside edge, inset so the whole pad stays on asphalt
+        lat = c["outside"] * (half_width - hw - 6.0)
+        cx, cz = p[0] + r[0] * lat, p[1] + r[1] * lat
+        hazards.append({
+            "id": f"sandpit-{i + 1}", "station": round(s, 8), "outside": c["outside"],
+            "x": r4(cx), "z": r4(cz), "tx": r6(t[0]), "tz": r6(t[1]), "rx": r6(r[0]), "rz": r6(r[1]),
+            "length": round(length, 2), "halfWidth": round(hw, 2),
+            "drag": drag, "minSpeed": min_speed, "lateralOffset": r4(lat),
+        })
+    hazards.sort(key=lambda h: h["station"])
+    for i, h in enumerate(hazards):
+        h["id"] = f"sandpit-{i + 1}"
+    return hazards
+
+
 def gate(route, gid, kind, station, label, zh, name_en, name_zh, color, half_width):
     n = len(route) - 1
     p = route_at(route, station)
@@ -967,7 +1268,7 @@ def gate(route, gid, kind, station, label, zh, name_en, name_zh, color, half_wid
 # --------------------------------------------------------------------------- #
 # Map baking
 # --------------------------------------------------------------------------- #
-def paint_maps(spec, route, terrain, ramp_list, barrier_list, half_width, width_px):
+def paint_maps(spec, route, terrain, ramp_list, barrier_list, half_width, width_px, dividers=None):
     """Returns collision RGB, height RGB, stats dict."""
     coll = np.zeros((MAP, MAP, 3), dtype=np.uint8)
 
@@ -991,7 +1292,8 @@ def paint_maps(spec, route, terrain, ramp_list, barrier_list, half_width, width_
     # (terrain["value"] reads the dense-centreline elevation field).
     base_val = terrain["value"](wx, wz)
 
-    stats = {"barrierPixels": {}, "rampPixels": {}, "roadPixels": int(road.sum()), "ringPixels": int(ring.sum())}
+    stats = {"barrierPixels": {}, "rampPixels": {}, "dividerPixels": {},
+             "roadPixels": int(road.sum()), "ringPixels": int(ring.sum())}
     wall = (160, 0, 0)
 
     # Barriers: solid non-fatal wall across the road, narrow bypasses at both edges.
@@ -1004,6 +1306,21 @@ def paint_maps(spec, route, terrain, ramp_list, barrier_list, half_width, width_
         coll[hit] = wall
         stats["barrierPixels"][b["id"]] = int(hit.sum())
         assert int((coll[..., 0] == 255).sum()) < before, f"{b['id']} did not block any road pixel"
+
+    # v9 original-pattern obstacles: two lane dividers (same capsule formula as v7
+    # build-v7-circuit.py). Only existing pavement pixels become solid wall.
+    for d in (dividers or []):
+        dx, dz = wx - d["x"], wz - d["z"]
+        u = dx * d["tx"] + dz * d["tz"]
+        v = (dx * d["rx"] + dz * d["rz"]) * d["side"]
+        vv = np.clip(v, d["inner"], d["outer"])
+        dist = np.sqrt(u * u + (v - vv) ** 2)
+        inside = dist <= d["radius"]
+        hit = inside & (coll[..., 0] >= 160)
+        fresh = inside & (coll[..., 0] == 255)
+        coll[hit] = wall
+        stats["dividerPixels"][d["id"]] = int(hit.sum())
+        assert int(fresh.sum()) > 0, f"{d['id']} did not block any road pixel"
 
     val = np.where((coll[..., 0] > 0).astype(bool), base_val, float(INVALID_HEIGHT)).astype(np.float64)
 
@@ -1089,7 +1406,15 @@ def build_track(spec):
           f"grade={elev['stats']['maxGrade']:.4f} startY={route_y[0]:.1f}")
 
     terrain = make_height(spec, route=route, route_y=route_y, arc_len=arc_len)
-    ramps, barriers = build_jumps(spec, route, terrain, half_width, arc_len)
+    jump_pattern = spec.get("jumpPattern", "v8_bulwark")
+    if jump_pattern == "legacy":
+        assert LEGACY_PATTERN is not None, "LEGACY_PATTERN missing: run build_legacy_aurora first"
+        ramps = build_jumps_legacy(spec, route, terrain, half_width, arc_len, LEGACY_PATTERN)
+        barriers = []
+        dividers = build_dividers(spec, route, half_width, arc_len, LEGACY_PATTERN)
+    else:
+        ramps, barriers = build_jumps(spec, route, terrain, half_width, arc_len)
+        dividers = []
     # Jump descriptors must carry the elevated deck heights (foot / lip / landing).
     for rp in ramps:
         for key in ("foot", "lip", "target"):
@@ -1105,6 +1430,12 @@ def build_track(spec):
         cp = gate(route, f"sector-{i + 1}", "checkpoint", CP_STATIONS[i], f"CHECKPOINT {i + 1:02d}",
                   f"检查点 {i + 1:02d}", cps["nameEn"], cps["nameZh"], cps["color"], half_width)
         checkpoints.append(cp)
+    gate_stations = [START_STATION, FINISH_STATION] + list(CP_STATIONS)
+    boosts = build_boosts(spec, route, terrain, half_width, arc_len, ramps, gate_stations, dividers)
+    pulse_gates = build_pulse_gates(spec, checkpoints)
+    hazards = build_hazards(spec, route, half_width, arc_len, ramps, gate_stations, dividers)
+    mech = spec.get("mechanic") or {}
+
     grid_pt = route_at(route, 0.0)
     grid_tan = route_tan(route, 0.0)
     spawn = {
@@ -1117,6 +1448,14 @@ def build_track(spec):
     for b in barriers:
         d = float(np.linalg.norm(np.array([b["x"] - grid["x"], b["z"] - grid["z"]])))
         assert d > START_CLEAR, f"{b['id']} intrudes into the launch zone ({d:.1f})"
+    # Original-pattern dividers keep the v7 300-unit start exclusion radius.
+    gxv = np.array([grid["x"], grid["z"]])
+    for dv in dividers:
+        worst = 1e9
+        for uu in np.linspace(dv["inner"], dv["outer"], 64):
+            axp = np.array([dv["x"] + dv["rx"] * dv["side"] * uu, dv["z"] + dv["rz"] * dv["side"] * uu])
+            worst = min(worst, float(np.linalg.norm(axp - gxv)) - dv["radius"])
+        assert worst > 300.0, f"{tid}: {dv['id']} intrudes into the legacy 300u launch zone ({worst:.1f})"
     for rp in ramps:
         d = float(np.linalg.norm(np.array([rp["foot"]["x"] - grid["x"], rp["foot"]["z"] - grid["z"]])))
         assert d > START_CLEAR, f"{rp['id']} kicker intrudes into the launch zone ({d:.1f})"
@@ -1127,7 +1466,54 @@ def build_track(spec):
     assert kinds.count("left") >= 2 and kinds.count("right") >= 2, f"{tid}: weak arrow variety {kinds}"
     assert len(arrows) >= 20
 
-    coll, height_rgb, road, ring, stats = paint_maps(spec, route, terrain, ramps, barriers, half_width, width_px)
+    coll, height_rgb, road, ring, stats = paint_maps(spec, route, terrain, ramps, barriers, half_width, width_px, dividers)
+
+    def road_px(x, z):
+        px, py = int(round(MAP / 2 + x * RATIO)), int(round(MAP / 2 + z * RATIO))
+        return int(coll[py, px, 0]), int(height_rgb[py, px, 0]) + int(height_rgb[py, px, 1]) * 255 + int(height_rgb[py, px, 2]) * 65025
+
+    for pd in boosts:
+        half = pd["length"] * 0.5
+        for along in (-half, 0.0, half):
+            x, z = pd["x"] + pd["tx"] * along, pd["z"] + pd["tz"] * along
+            r, v = road_px(x, z)
+            assert r == 255 and v < 16777, f"{spec['id']}: {pd['id']} pad leaves the drivable deck at {along}"
+        for side in (-1, 1):
+            r, _v = road_px(pd["x"] + pd["rx"] * side * pd["halfWidth"], pd["z"] + pd["rz"] * side * pd["halfWidth"])
+            assert r == 255, f"{spec['id']}: {pd['id']} pad is wider than the road"
+    for dv in dividers:
+        assert dv["outer"] > dv["inner"] + dv["radius"] + 4.0, f"{tid}: {dv['id']} capsule has no body"
+        # The lane divider is a capsule offset laterally [inner..outer] from the
+        # centreline (v7 geometry): the centreline itself must stay drivable.
+        rc, vc = road_px(dv["x"], dv["z"])
+        assert rc == 255 and vc < 16777, f"{tid}: {dv['id']} blocks the centreline (r={rc})"
+        # the capsule body is solid along its axis ...
+        for frac in (0.15, 0.5, 0.85):
+            uu = dv["inner"] + (dv["outer"] - dv["inner"]) * frac
+            ux = dv["x"] + dv["rx"] * dv["side"] * uu
+            uz = dv["z"] + dv["rz"] * dv["side"] * uu
+            r3, _v3 = road_px(ux, uz)
+            assert r3 == 160, f"{tid}: {dv['id']} capsule body not solid at u={uu:.1f} (r={r3})"
+        # ... the inner through-lane on the divider's side (v < inner - radius) stays open
+        ix = dv["x"] + dv["rx"] * dv["side"] * 8.0
+        iz = dv["z"] + dv["rz"] * dv["side"] * 8.0
+        r2, v2 = road_px(ix, iz)
+        assert r2 == 255 and v2 < 16777, f"{tid}: {dv['id']} blocks the inner through-lane"
+        # ...while the opposite lane beside the divider stays fully open
+        ox = dv["x"] - dv["rx"] * dv["side"] * (dv["inner"] + 4.0)
+        oz = dv["z"] - dv["rz"] * dv["side"] * (dv["inner"] + 4.0)
+        r4_, _v4 = road_px(ox, oz)
+        assert r4_ == 255, f"{tid}: {dv['id']} opposite lane blocked (r={r4_})"
+    for hz in hazards:
+        hl, hw = hz["length"] * 0.5, hz["halfWidth"]
+        for su in (-1, 0, 1):
+            for sv in (-1, 0, 1):
+                if su != 0 and sv != 0 and abs(su) + abs(sv) > 1:
+                    continue
+                x = hz["x"] + hz["tx"] * su * hl + hz["rx"] * sv * hw
+                z = hz["z"] + hz["tz"] * su * hl + hz["rz"] * sv * hw
+                r, v = road_px(x, z)
+                assert r == 255 and v < 16777, f"{spec['id']}: {hz['id']} sand pit leaves the road at ({su},{sv}) r={r}"
 
     # ----- post-bake verification -----------------------------------------
     # 1) round-trip decode of the height map matches the terrain deck at the centreline.
@@ -1196,7 +1582,11 @@ def build_track(spec):
         "elevation": dict(elev["stats"]),
         "start": start, "finish": finish, "checkpoints": checkpoints,
         "barriers": barriers, "arrows": arrows,
+        "shape": spec["shape"], "shapeParams": spec.get("shapeParams", {}),
+        "jumpPattern": jump_pattern,
+        "obstaclePattern": "legacy_dividers" if jump_pattern == "legacy" else "v8_bulwark",
         "jumps": {
+            "pattern": jump_pattern,
             "config": {"minLaunchSpeed": JUMP["minLaunchSpeed"], "cruiseSpeed": JUMP["cruiseSpeed"],
                        "minFlightFrames": JUMP["minFlightFrames"], "maxFlightFrames": JUMP["maxFlightFrames"]},
             "ramps": ramps,
@@ -1204,7 +1594,27 @@ def build_track(spec):
         "terrain": {"base": spec["terrain"]["base"], "features": spec["terrain"]["features"]},
         "theme": theme,
         "startClearRadius": START_CLEAR,
+        "mechanics": {
+            "type": mech.get("type", "none"), "id": mech.get("id", "none"),
+            "nameEn": mech.get("nameEn", spec["name"]), "nameZh": mech.get("nameZh", spec["nameZh"]),
+            "desc": mech.get("desc", ""), "params": mech.get("params", {}),
+        },
+        "boosts": boosts, "hazards": hazards, "pulseGates": pulse_gates,
+        "physics": spec.get("physics"),
+        "dividers": dividers,
     }
+    if jump_pattern == "legacy":
+        pack["legacyPattern"] = {
+            "source": LEGACY_PATTERN["source"], "selectionSeed": LEGACY_PATTERN_SEED,
+            "patternHalfWidth": LEGACY_PATTERN["halfWidth"], "patternLapLength": LEGACY_PATTERN["lapLength"],
+            "ramp": dict(LEGACY_PATTERN["ramp"]),
+            "jumps": [{"legacyId": pj.get("legacyId"), "station": pj["station"],
+                       "targetDelta": pj["targetDelta"], "arc": pj["arc"],
+                       "chord": pj["chord"], "flightFrames": pj["flightFrames"]} for pj in LEGACY_PATTERN["jumps"]],
+            "obstacles": [{"id": ob["id"], "station": ob["station"], "side": ob["side"],
+                           "gridDistance": ob["gridDistance"]} for ob in LEGACY_PATTERN["obstacles"]],
+            "obstacleProfile": dict(LEGACY_PATTERN["obstacleProfile"]),
+        }
 
     manifest = {
         "version": VERSION, "generator": "tools/build-tracks.py", "id": tid, "name": spec["name"],
@@ -1217,27 +1627,61 @@ def build_track(spec):
         "elevation": {"min": r4(route_y.min()), "max": r4(route_y.max()), "range": r4(route_y.max() - route_y.min()),
                       "maxGrade": round(max(float(elev["stats"]["maxGrade"]), step_grade), 5),
                       "terms": spec["elevation"]["terms"]},
-        "jumpCount": len(ramps), "barrierCount": len(barriers),
+        "shape": spec["shape"], "shapeParams": spec.get("shapeParams", {}),
+        "generation": {"kind": "random" if spec["shape"] == "random" else spec["shape"],
+                       "seed": (spec.get("shapeParams") or {}).get("seed"),
+                       "symmetric": spec["shape"] != "random"},
+        "jumpPattern": jump_pattern,
+        "obstaclePattern": "legacy_dividers" if jump_pattern == "legacy" else "v8_bulwark",
+        "jumpCount": len(ramps), "barrierCount": len(barriers), "dividerCount": len(dividers),
+        "obstacleCount": len(barriers) + len(dividers),
+        "jumpStations": [round(r["station"], 6) for r in ramps],
         "arrowCount": len(arrows), "arrowKinds": {k: kinds.count(k) for k in sorted(set(kinds))},
+        "mechanic": {"id": mech.get("id", "none"), "type": mech.get("type", "none"),
+                     "nameZh": mech.get("nameZh", ""), "nameEn": mech.get("nameEn", ""),
+                     "boostCount": len(boosts), "hazardCount": len(hazards), "pulseGateCount": len(pulse_gates),
+                     "physics": spec.get("physics")},
         "outputs": {
             "collision": {"path": f"client/public/hexgl/textures/tracks/{tid}/collision.png",
                           "sha256": hashlib.sha256(coll_path.read_bytes()).hexdigest(),
-                          "bytes": coll_path.stat().st_size, **{k: stats[k] for k in ("roadPixels", "ringPixels", "barrierPixels", "rampPixels")}},
+                          "bytes": coll_path.stat().st_size, **{k: stats[k] for k in ("roadPixels", "ringPixels", "barrierPixels", "rampPixels", "dividerPixels")}},
             "height": {"path": f"client/public/hexgl/textures/tracks/{tid}/height.png",
                        "sha256": hashlib.sha256(height_path.read_bytes()).hexdigest(),
                        "bytes": height_path.stat().st_size},
         },
     }
-    print(f"  jumps={len(ramps)} barriers={len(barriers)} arrows={len(arrows)} kinds={manifest['arrowKinds']}")
-    for rp, b in zip(ramps, barriers):
-        print(f"    {rp['name']}: lip s={rp['station']:.3f} chord={rp['chord']:.0f} frames={rp['flightFrames']} "
-              f"speed={rp['flightSpeed']:.2f} arc={rp['arc']} | barrier s={b['station']:.3f} span=±{b['halfSpan']} px={stats['barrierPixels'][b['id']]}")
+    print(f"  shape={spec['shape']} seed={(spec.get('shapeParams') or {}).get('seed')} jumpPattern={jump_pattern} "
+          f"obstaclePattern={pack['obstaclePattern']}")
+    print(f"  jumps={len(ramps)} barriers={len(barriers)} dividers={len(dividers)} arrows={len(arrows)} kinds={manifest['arrowKinds']}")
+    for rp in ramps:
+        b = next((x for x in barriers if x["jumpId"] == rp["jumpId"]), None)
+        if b:
+            print(f"    {rp['name']}: lip s={rp['station']:.3f} chord={rp['chord']:.0f} frames={rp['flightFrames']} "
+                  f"speed={rp['flightSpeed']:.2f} arc={rp['arc']} | barrier s={b['station']:.3f} span=±{b['halfSpan']} px={stats['barrierPixels'][b['id']]}")
+        else:
+            print(f"    {rp['name']}: lip s={rp['station']:.3f} target s={rp['targetStation']:.3f} chord={rp['chord']:.0f} "
+                  f"frames={rp['flightFrames']} speed={rp['flightSpeed']:.2f} arc={rp['arc']} | legacy pattern (no bulwark)")
+    for dv in dividers:
+        print(f"    {dv['id']}: side={dv['side']:+d} station={dv['station']:.4f} dist={dv['gridDistance']:.1f} "
+              f"inner={dv['inner']} outer={dv['outer']} radius={dv['radius']} px={stats['dividerPixels'][dv['id']]}")
     return pack, manifest, arc_len
 
 
 # --------------------------------------------------------------------------- #
 # Outputs
 # --------------------------------------------------------------------------- #
+def _nz(o):
+    """JSON hygiene: collapse -0.0 to +0.0 so the JS payloads compare equal to the
+    Python-side values (assert.deepEqual treats -0 and 0 as different)."""
+    if isinstance(o, float):
+        return 0.0 if o == 0.0 else o
+    if isinstance(o, dict):
+        return {k: _nz(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_nz(v) for v in o]
+    return o
+
+
 def write_outputs(packs, manifests, preview_items):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     EXPORTS.mkdir(parents=True, exist_ok=True)
@@ -1246,7 +1690,7 @@ def write_outputs(packs, manifests, preview_items):
     js = [
         "/* AUTO-GENERATED by tools/build-tracks.py — v8 FIVE FUTURE CIRCUIT PACKS. */",
         "/* Do not edit by hand: re-run `python tools/build-tracks.py`. */",
-        "window.HEXRUSH_TRACK_PACKS = " + json.dumps({p["id"]: p for p in packs}, separators=(",", ":"), ensure_ascii=False) + ";",
+        "window.HEXRUSH_TRACK_PACKS = " + json.dumps(_nz({p["id"]: p for p in packs}), separators=(",", ":"), ensure_ascii=False) + ";",
         "",
     ]
     (DATA_DIR / "track-packs.js").write_text("\n".join(js), encoding="utf-8")
@@ -1264,38 +1708,65 @@ def write_outputs(packs, manifests, preview_items):
             "accents": ["#" + format(p["theme"]["primary"], "06x"), "#" + format(p["theme"]["secondary"], "06x"), "#" + format(p["theme"]["accent"], "06x")],
             "road": ["#" + format(p["theme"]["roadA"], "06x"), "#" + format(p["theme"]["roadB"], "06x")],
             "sky": ["#" + format(p["theme"]["skyTop"], "06x"), "#" + format(p["theme"]["skyMid"], "06x"), "#" + format(p["theme"]["skyBottom"], "06x")],
-            "obstacles": len(p["barriers"]), "jumps": len(p["jumps"]["ramps"]),
+            "shape": p.get("shape"), "jumpPattern": p.get("jumpPattern"), "obstaclePattern": p.get("obstaclePattern"),
+            "obstacles": len(p["barriers"]) + len(p.get("dividers", [])), "barriers": len(p["barriers"]),
+            "dividers": len(p.get("dividers", [])), "jumps": len(p["jumps"]["ramps"]),
             "arrows": len(p["arrows"]), "checkpoints": len(p["checkpoints"]),
             "elevation": {"min": p["elevation"]["min"], "max": p["elevation"]["max"], "range": p["elevation"]["range"]},
+            "mechanic": {"id": p["mechanics"]["id"], "type": p["mechanics"]["type"],
+                         "nameZh": p["mechanics"]["nameZh"], "nameEn": p["mechanics"]["nameEn"],
+                         "boosts": len(p.get("boosts", [])), "hazards": len(p.get("hazards", [])),
+                         "pulseGates": len(p.get("pulseGates", []))},
             "route": [[round(pt[0], 1), round(pt[1], 1)] for pt in p["route"]],
         } for p in packs],
     }
-    (DATA_DIR / "tracks-index.json").write_text(json.dumps(index, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
+    (DATA_DIR / "tracks-index.json").write_text(json.dumps(_nz(index), separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
 
     arena = {}
     for p in packs:
         col = lambda key: "#" + format(p["theme"][key], "06x")
         arena[p["id"]] = {
-            "version": VERSION, "trackId": p["trackId"], "order": p["order"],
+            "version": VERSION, "id": p["id"], "trackId": p["trackId"], "order": p["order"],
             "name": p["name"], "nameZh": p["nameZh"],
             "subtitle": p["subtitle"], "tagline": p["tagline"],
-            "lapLength": p["lapLength"], "lapEstimateSec": p["lapEstimateSec"],
+            "lapLength": p["lapLength"], "lapEstimateSec": p["lapEstimateSec"], "halfWidth": p["halfWidth"],
             "style": p["theme"]["pattern"], "backdrop": p["theme"]["backdrop"],
             "accents": [col("primary"), col("secondary"), col("accent")],
             "road": [col("roadA"), col("roadB")],
             "sky": [col("skyTop"), col("skyMid"), col("skyBottom")],
-            "obstacles": len(p["barriers"]),
+            "shape": p.get("shape"), "jumpPattern": p.get("jumpPattern"), "obstaclePattern": p.get("obstaclePattern"),
+            "obstacles": len(p["barriers"]) + len(p.get("dividers", [])),
+            "dividerCount": len(p.get("dividers", [])),
             "stationCount": len(p["checkpoints"]),
-            "elevation": {"min": p["elevation"]["min"], "max": p["elevation"]["max"], "range": p["elevation"]["range"]},
+            "elevation": p["elevation"],
             "route": p["route"], "start": p["start"], "finish": p["finish"],
             "checkpoints": p["checkpoints"], "barriers": p["barriers"],
             "barrierStations": [b["station"] for b in p["barriers"]],
+            "dividers": p.get("dividers", []),
             "jumps": [{"id": r["id"], "x": r["foot"]["x"], "z": r["foot"]["z"], "station": r["footStation"]} for r in p["jumps"]["ramps"]],
-            "arrows": [{"id": a["id"], "kind": a["kind"], "x": a["x"], "z": a["z"], "yaw": a["yaw"]} for a in p["arrows"]],
+            "jumpRamps": [{"id": r["id"], "station": r["station"], "foot": {"x": r["foot"]["x"], "z": r["foot"]["z"]},
+                           "lip": {"x": r["lip"]["x"], "z": r["lip"]["z"]}, "target": {"x": r["target"]["x"], "z": r["target"]["z"]},
+                           "halfWidth": r["halfWidth"]} for r in p["jumps"]["ramps"]],
+            "arrows": [{"id": a["id"], "kind": a["kind"], "x": a["x"], "z": a["z"], "yaw": a["yaw"],
+                        "tx": a["tx"], "tz": a["tz"]} for a in p["arrows"]],
+            "boosts": [{"id": d["id"], "station": d["station"], "x": d["x"], "z": d["z"], "tx": d["tx"], "tz": d["tz"],
+                        "rx": d["rx"], "rz": d["rz"], "length": d["length"], "halfWidth": d["halfWidth"],
+                        "strength": d.get("strength"), "holdFrames": d.get("holdFrames"), "color": d.get("color")}
+                       for d in p.get("boosts", [])],
+            "hazards": [{"id": h["id"], "station": h["station"], "x": h["x"], "z": h["z"], "tx": h["tx"], "tz": h["tz"],
+                         "rx": h["rx"], "rz": h["rz"], "length": h["length"], "halfWidth": h["halfWidth"],
+                         "drag": h.get("drag"), "minSpeed": h.get("minSpeed"), "outside": h.get("outside")}
+                        for h in p.get("hazards", [])],
+            "pulseGates": [{"id": g["id"], "gateId": g["gateId"], "station": g["station"], "x": g["x"], "z": g["z"],
+                            "tx": g["tx"], "tz": g["tz"], "rx": g["rx"], "rz": g["rz"],
+                            "amount": g["amount"], "holdFrames": g["holdFrames"], "color": g["color"]}
+                           for g in p.get("pulseGates", [])],
+            "physics": p.get("physics"),
+            "mechanics": p["mechanics"],
             "grid": p["grid"],
             "accent": col("primary"),
         }
-    (DATA_DIR / "arena-tracks.json").write_text(json.dumps({"version": VERSION, "default": order[0], "order": order, "tracks": arena}, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
+    (DATA_DIR / "arena-tracks.json").write_text(json.dumps(_nz({"version": VERSION, "default": order[0], "order": order, "tracks": arena}), separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
 
     for m in manifests:
         (EXPORTS / f"track-{m['id']}.json").write_text(json.dumps(m, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -1327,6 +1798,13 @@ def draw_preview(preview_items):
             rx, rz = b["rx"] * sc, b["rz"] * sc
             hw = b["halfSpan"] * sc
             d.line([(cxp - rx * hw, cyp - rz * hw), (cxp + rx * hw, cyp + rz * hw)], fill=(255, 80, 70), width=5)
+        # original-pattern lane dividers (amber capsules, axis from inner to outer)
+        for dv in pack.get("dividers", []):
+            ax0 = ox + (dv["x"] + dv["rx"] * dv["side"] * dv["inner"]) * sc
+            ay0 = oy + (dv["z"] + dv["rz"] * dv["side"] * dv["inner"]) * sc
+            ax1 = ox + (dv["x"] + dv["rx"] * dv["side"] * dv["outer"]) * sc
+            ay1 = oy + (dv["z"] + dv["rz"] * dv["side"] * dv["outer"]) * sc
+            d.line([(ax0, ay0), (ax1, ay1)], fill=(255, 190, 90), width=5)
         # ramps (small triangle)
         for rp in pack["jumps"]["ramps"]:
             fx, fy = ox + rp["foot"]["x"] * sc, oy + rp["foot"]["z"] * sc
@@ -1341,6 +1819,14 @@ def draw_preview(preview_items):
             nx, nz = a["gx"] * 3.4, a["gz"] * 3.4
             c = (255, 255, 255) if a["kind"] == "jump" else (150, 235, 255)
             d.polygon([tip, (base[0] + nx, base[1] + nz), (base[0] - nx, base[1] - nz)], fill=c)
+        # boost pads (cyan-orange bars) and hazards (sand hatches)
+        for bd in pack.get("boosts", []):
+            bx0, by0 = ox + bd["x"] * sc, oy + bd["z"] * sc
+            hx, hz = bd["tx"] * bd["length"] * 0.5 * sc, bd["tz"] * bd["length"] * 0.5 * sc
+            d.line([(bx0 - hx, by0 - hz), (bx0 + hx, by0 + hz)], fill=(255, 190, 60), width=5)
+        for hz_ in pack.get("hazards", []):
+            hxp, hyp = ox + hz_["x"] * sc, oy + hz_["z"] * sc
+            d.rectangle([hxp - 4, hyp - 4, hxp + 4, hyp + 4], outline=(240, 170, 80), width=2)
         for c in pack["checkpoints"]:
             cxp, cyp = ox + c["x"] * sc, oy + c["z"] * sc
             d.ellipse([cxp - 5, cyp - 5, cxp + 5, cyp + 5], outline=(120, 255, 190), width=2)
@@ -1349,7 +1835,8 @@ def draw_preview(preview_items):
         fxp, fyp = ox + pack["finish"]["x"] * sc, oy + pack["finish"]["z"] * sc
         d.rectangle([fxp - 5, fyp - 5, fxp + 5, fyp + 5], outline=(255, 255, 255), width=2)
         d.text((col + 20, row + 16), f"0{idx + 1}  {spec['name']} / {spec['nameZh']}", fill=(240, 248, 255))
-        d.text((col + 20, row + 34), f"len {m['lapLength']:.0f}  est {m['lapEstimateSec']:.0f}s  minR {m['minRadius']:.0f}  jumps {m['jumpCount']}  arrows {m['arrowCount']}  {spec['shape']}", fill=(150, 190, 215))
+        mech_txt = (m.get("mechanic") or {}).get("nameEn", "")
+        d.text((col + 20, row + 34), f"len {m['lapLength']:.0f}  est {m['lapEstimateSec']:.0f}s  minR {m['minRadius']:.0f}  jumps {m['jumpCount']}  arrows {m['arrowCount']}  {spec['shape']}  {mech_txt}", fill=(150, 190, 215))
         # v8.2 elevation profile sparkline (deck height along the lap).
         ry = pack.get("routeY") or []
         if ry:
@@ -1391,7 +1878,23 @@ def route_overlap(route_a, route_b):
 
 
 def main():
+    import sys
+    import build_legacy_aurora
     packs, manifests, previews = [], [], []
+    legacy_pack, legacy_manifest = build_legacy_aurora.build_legacy_aurora(sys.modules[__name__])
+    legacy_ids = legacy_pattern_ids()
+    print(f"\nSeeded original-pattern pick (seed {LEGACY_PATTERN_SEED}): {', '.join(legacy_ids)}")
+    for spec in TRACKS:
+        if spec["id"] in legacy_ids:
+            spec["jumpPattern"] = "legacy"
+            spec["obstaclePattern"] = "legacy_dividers"
+        else:
+            spec["jumpPattern"] = "v8_bulwark"
+            spec["obstaclePattern"] = "v8_bulwark"
+    packs.append(legacy_pack)
+    manifests.append(legacy_manifest)
+    previews.append(({"name": legacy_pack["name"], "nameZh": legacy_pack["nameZh"], "shape": "legacy-v7"},
+                     legacy_pack["route"], legacy_pack, legacy_manifest))
     for spec in sorted(TRACKS, key=lambda s: s["order"]):
         pack, manifest, _arc = build_track(spec)
         packs.append(pack)

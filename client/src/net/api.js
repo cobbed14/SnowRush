@@ -1,6 +1,6 @@
 // REST API 客户端：登录/注册、配对、竞速排行榜与个人最佳。
 // 仅前端本地预览时降级到演示数据；正式运行由 Spring Boot 提供真实接口。
-import { CONFIG, deriveEndpoints, desktopRuntime } from '../config.js';
+import { CONFIG, deriveEndpoints, desktopRuntime, resolveTrackId } from '../config.js';
 
 const OFFLINE_TOKEN_KEY = 'snow_rush_token';
 const OFFLINE_USER_KEY = 'snow_rush_user';
@@ -121,25 +121,33 @@ export async function pair() {
   return data;
 }
 
-export async function getLeaderboard(mode) {
-  const data = await request(`/api/leaderboard?mode=${mode}`);
-  // 后端与 mock 的返回结构不同：后端返回数组，mock 返回 {entries}；统一成 {entries}
-  if (Array.isArray(data)) return { mode, entries: data };
-  return data;
+/** v9.1：某赛道某赛制的排行榜：GET /api/leaderboard?track=&mode=，统一返回 {track, mode, entries}。 */
+export async function getLeaderboard(track, mode) {
+  const t = resolveTrackId(track);
+  const m = mode || 'circuit';
+  const q = `track=${encodeURIComponent(t)}&mode=${encodeURIComponent(m)}`;
+  const data = await request(`/api/leaderboard?${q}`);
+  // 后端与 mock 的返回结构不同：后端返回数组，mock 返回 {entries}；统一成 {track, mode, entries}
+  if (Array.isArray(data)) return { track: t, mode: m, entries: data };
+  return { track: data.track || t, mode: data.mode || m, entries: Array.isArray(data.entries) ? data.entries : [] };
 }
 
-export async function getPersonalBest(mode) {
-  return request(`/api/best?mode=${mode}`, { auth: true });
+/** v9.1：某赛道某赛制的个人最佳：GET /api/best?track=&mode=。 */
+export async function getPersonalBest(track, mode) {
+  const t = resolveTrackId(track);
+  const m = mode || 'circuit';
+  const q = `track=${encodeURIComponent(t)}&mode=${encodeURIComponent(m)}`;
+  return request(`/api/best?${q}`, { auth: true });
 }
 
 // ---- v7.2：单机成绩提交、成就星星与皮肤商店（写操作/资产接口禁止 mock 降级）----
 
-/** 提交一场已完赛成绩：POST /api/scores，返回 {ok, recordId, rank, best, bestLapMs, pointsAwarded, stars, starsTotal, balanceStars}。 */
+/** 提交一场已完赛成绩：POST /api/scores（payload 须带 track），返回 {ok, recordId, track, mode, rank, best, bestLapMs, pointsAwarded, stars, starsTotal, balanceStars}。 */
 export async function submitScore(payload) {
   return request('/api/scores', { method: 'POST', body: payload, auth: true, mock: false });
 }
 
-/** 三场赛制的星级、阈值、个人最佳与星星余额：GET /api/achievements。 */
+/** 五条赛道 × 三种赛制的星级、阈值、个人最佳与星星余额：GET /api/achievements。 */
 export async function getAchievements() {
   return request('/api/achievements', { auth: true, mock: false });
 }
@@ -174,19 +182,24 @@ async function mockRequest(path, { method, body }) {
     };
   }
   if (path.startsWith('/api/leaderboard')) {
-    const mode = new URLSearchParams(path.split('?')[1] || '').get('mode') || 'circuit';
+    const params = new URLSearchParams(path.split('?')[1] || '');
+    const mode = params.get('mode') || 'circuit';
+    const track = params.get('track') || 'aurora';
     return {
+      track,
       mode,
       entries: [
-        { username: 'NEON_01', totalMs: 198450, bestLapMs: 64120, topSpeedKph: 946 },
-        { username: 'APEX_R', totalMs: 205310, bestLapMs: 66280, topSpeedKph: 921 },
-        { username: 'GLIDER', totalMs: 213880, bestLapMs: 68940, topSpeedKph: 905 },
+        { track, username: 'NEON_01', totalMs: 198450, bestLapMs: 64120, topSpeedKph: 946 },
+        { track, username: 'APEX_R', totalMs: 205310, bestLapMs: 66280, topSpeedKph: 921 },
+        { track, username: 'GLIDER', totalMs: 213880, bestLapMs: 68940, topSpeedKph: 905 },
       ],
     };
   }
   if (path.startsWith('/api/best')) {
-    const mode = new URLSearchParams(path.split('?')[1] || '').get('mode') || 'circuit';
-    return { mode, best: null, bestLapMs: null };
+    const params = new URLSearchParams(path.split('?')[1] || '');
+    const mode = params.get('mode') || 'circuit';
+    const track = params.get('track') || 'aurora';
+    return { track, mode, best: null, bestLapMs: null };
   }
   return {};
 }

@@ -124,17 +124,17 @@ function createApiHandler(store, { appVersion, pairing = null }) {
       return sendJson(res, 200, { id: user.id, username: user.username, nickname: user.nickname, points: user.points });
     }
     if (method === 'GET' && pathname === '/api/leaderboard') {
-      return sendJson(res, 200, store.leaderboard(url.searchParams.get('mode'), url.searchParams.get('limit')));
+      return sendJson(res, 200, store.leaderboard(
+        url.searchParams.get('track'), url.searchParams.get('mode'), url.searchParams.get('limit')));
     }
     if (method === 'GET' && pathname === '/api/best') {
       const user = needUser();
-      return sendJson(res, 200, store.best(user.id, url.searchParams.get('mode')));
+      return sendJson(res, 200, store.best(user.id, url.searchParams.get('track'), url.searchParams.get('mode')));
     }
     if (method === 'GET' && pathname === '/api/me/records') {
       const user = needUser();
-      const mode = url.searchParams.get('mode');
-      const limit = Math.max(1, Math.min(100, Math.floor(Number(url.searchParams.get('limit')) || 20)));
-      const rows = store.leaderboard(mode, 100).filter((r) => r.userId === user.id).slice(0, limit);
+      const rows = store.myRecords(user.id, url.searchParams.get('track'), url.searchParams.get('mode'),
+        url.searchParams.get('limit'));
       return sendJson(res, 200, rows);
     }
     if (method === 'POST' && pathname === '/api/scores') {

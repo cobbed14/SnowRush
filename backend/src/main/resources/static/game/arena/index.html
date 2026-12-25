@@ -56,7 +56,7 @@
       <div class="hero">
         <div class="eyebrow"><span class="eyebrow-line"></span>AURORA VERTIGO // MULTIPLAYER EDITION</div>
         <h1 id="homeTitle">同一赛道，<br><span class="title-glow">同场争锋。</span></h1>
-        <p class="lede">两台或更多电脑连接同一个局域网，免注册进入同一房间，在极光回旋赛道上同钟发车、实时追赶。每台电脑都显示自己的飞船驾驶画面；手机只作为本机玩家的体感手柄，不投射游戏画面。</p>
+        <p class="lede">两台或更多电脑连接同一个局域网，免注册进入同一房间，在同一条赛道上同钟发车、实时追赶。1 号赛道是原样还原的 AURORA VERTIGO 极光回旋，2–5 号是由固定种子随机生成的非对称赛道（无对称图形，其中两条沿用原版飞跃与分流岛模式）。每台电脑都显示自己的飞船驾驶画面；手机只作为本机玩家的体感手柄，不投射游戏画面。</p>
         <div class="badge-row">
           <span class="badge"><i class="badge-dot mint"></i>2–8 台电脑同场</span>
           <span class="badge"><i class="badge-dot cyan"></i>三个中央检查点</span>
@@ -64,26 +64,30 @@
         </div>
         <div class="hero-map-wrap">
           <div class="hero-map-head">
-            <div><span>TRACK BLUEPRINT</span><b><span id="heroTrackName">AURORA VEIL</span> · <span id="heroTrackNameZh">极光回旋</span></b></div>
+            <div><span>TRACK BLUEPRINT</span><b><span id="heroTrackName">AURORA VERTIGO</span> · <span id="heroTrackNameZh">极光回旋</span></b></div>
             <span class="live-tag"><i></i>LIVE CIRCUIT</span>
           </div>
           <div class="hero-map-stage"><canvas id="heroMap" aria-label="所选赛道蓝图"></canvas></div>
-          <p id="trackTagline" class="track-tagline">六段极光长弧以连续 S 弯折返，五次宽幅回旋接外侧返程直道，四段凌空飞跃能量闸。</p>
+          <p id="trackTagline" class="track-tagline">v7 原始赛道原样还原：32.1 km 旧地形与高程、原始出生点、三处初代检查点、两座分流岛与四段原版 MAGLEAP 飞坡，碰撞图与高度图零改动。</p>
           <div class="hero-map-legend">
             <span><i class="legend-start">S</i>起点</span>
             <span><i class="legend-cp"></i>检查点 01–03</span>
             <span><i class="legend-finish">F</i>终点</span>
             <span><i class="legend-jump"></i>飞跃点</span>
-            <span><i class="legend-gate"></i>能量闸</span>
-            <em id="trackStats">全长 27.2 km · 单圈约 1 分 32 秒 · 4 处飞跃</em>
+            <span id="legendGate"><i class="legend-gate"></i>能量闸</span>
+            <span id="legendDivider"><i class="legend-divider"></i>分流岛</span>
+            <span id="legendBoost"><i class="legend-boost"></i>加速带</span>
+            <span id="legendHazard"><i class="legend-hazard"></i>流沙坑</span>
+            <span id="legendPulse"><i class="legend-pulse"></i>脉冲门</span>
+            <em id="trackStats">全长 32.1 km · 单圈约 1 分 35 秒 · 4 处飞跃 · 原版飞跃+分流岛</em>
           </div>
         </div>
       </div>
 
       <section class="track-deck" aria-labelledby="trackDeckTitle">
         <div class="track-deck-head">
-          <div><span class="mini-kicker">CIRCUIT SELECT // 5 FUTURE CIRCUITS</span><h2 id="trackDeckTitle">选择本局赛道</h2></div>
-          <span class="track-deck-note">五条 v8 未来赛道 · 路线互不重合 · 每条 4 处可飞跃能量闸与 30+ 方向箭头 · 单圈约 1 分 30 秒 · 房主创建房间时生效</span>
+          <div><span class="mini-kicker">CIRCUIT SELECT // 1 ORIGINAL + 4 RANDOM CIRCUITS</span><h2 id="trackDeckTitle">选择本局赛道</h2></div>
+          <span class="track-deck-note">1 号原版极光回旋（零改动） + 4 条固定种子随机赛道（无对称图形）· 路线互不重合 · 每条 4 处飞跃 · 其中 magma / neon 沿用原版飞跃与分流岛障碍模式 · 房主创建房间时生效</span>
         </div>
         <div id="trackGrid" class="track-grid" role="radiogroup" aria-label="选择赛道"></div>
       </section>
@@ -167,7 +171,7 @@
     <section id="lobbyScreen" class="screen lobby" hidden aria-labelledby="lobbyTitle">
       <div class="lobby-heading">
         <div><div class="eyebrow"><span class="eyebrow-line"></span>RACE CONTROL // LOBBY</div><h1 id="lobbyTitle">候场区 <span>等朋友一起起飞</span></h1></div>
-        <div class="lobby-tags"><span id="roomMetaTag" class="tag">1 圈 · 新秀</span><span id="lobbyTrackTag" class="tag soft">AURORA VEIL · 极光回旋</span></div>
+        <div class="lobby-tags"><span id="roomMetaTag" class="tag">1 圈 · 新秀</span><span id="lobbyTrackTag" class="tag soft">AURORA SECTOR · 极光星区</span><span id="lobbyMechanicTag" class="tag soft">初代星区 · CLASSIC SECTOR</span></div>
       </div>
       <div class="lobby-grid">
         <section class="panel invite-panel">
@@ -230,7 +234,7 @@
           <div class="leaders-panel"><div class="panel-kicker">LIVE TIMING</div><ol id="leaders"></ol></div>
         </aside>
         <aside class="minimap-panel" aria-label="全局地图，显示所有飞船位置">
-          <div class="minimap-head"><span>GLOBAL MAP</span><small id="minimapTrackName">AURORA VEIL</small></div>
+          <div class="minimap-head"><span>GLOBAL MAP</span><small id="minimapTrackName">AURORA SECTOR</small></div>
           <div class="minimap-canvas-wrap"><canvas id="minimap"></canvas></div>
           <div class="minimap-foot"><span><i class="local-arrow"></i>你</span><span><i class="opp-dot"></i>对手</span><b id="mapCount">1 艘</b></div>
         </aside>

@@ -213,6 +213,14 @@ function createOnlineProxy(options = {}) {
     return new Promise((resolve, reject) => {
       const target = new URL(path, config.serverUrl);
       const transport = isHttps ? https : http;
+      let done = false;
+      let timer = null;
+      const finish = (fn, value) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        fn(value);
+      };
       const req = transport.request({
         protocol: config.base.protocol,
         hostname,
@@ -233,17 +241,21 @@ function createOnlineProxy(options = {}) {
           }
           chunks.push(chunk);
         });
-        upstreamRes.on('end', () => resolve({
+        upstreamRes.on('end', () => finish(resolve, {
           status: upstreamRes.statusCode || 502,
           headers: upstreamRes.headers,
           body: Buffer.concat(chunks),
         }));
-        upstreamRes.on('error', (err) => reject(err));
+        upstreamRes.on('error', (err) => finish(reject, err));
       });
-      req.setTimeout(timeoutMs, () => {
-        req.destroy(Object.assign(new Error('请求超时'), { code: 'ETIMEDOUT' }));
-      });
-      req.on('error', (err) => reject(err));
+      // 总超时（含 TCP 连接阶段）：req.setTimeout 只在 socket 建立后的空闲时触发，
+      // 服务器地址不可达时连接挂起要等操作系统 TCP 超时（实测约 21 秒/次），会让首屏长时间空白。
+      timer = setTimeout(() => {
+        const timeoutError = Object.assign(new Error('请求超时'), { code: 'ETIMEDOUT' });
+        req.destroy(timeoutError);
+        finish(reject, timeoutError);
+      }, timeoutMs);
+      req.on('error', (err) => finish(reject, err));
       if (body && body.length) req.write(body);
       req.end();
     });

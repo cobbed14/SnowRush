@@ -17,9 +17,17 @@ test('buildScorePayload：取三圈最快单圈并整理后端契约', () => {
     collisions: 2.2,
   });
   assert.deepEqual(payload, {
-    mode: 'circuit', laps: 3, totalMs: 200012, bestLapMs: 65001,
+    track: 'aurora', mode: 'circuit', laps: 3, totalMs: 200012, bestLapMs: 65001,
     topSpeedKph: 946, boostCount: 4, collisions: 2,
   });
+});
+
+test('buildScorePayload：v9.1 携带当前赛道 id（缺省 aurora），供后端按（赛道, 赛制）独立入库/评星/排行', () => {
+  const r = { finished: true, totalMs: 103000, lapTimesMs: [103000] };
+  assert.equal(buildScorePayload('sprint', sprint, r, 'neon').track, 'neon');
+  assert.equal(buildScorePayload('sprint', sprint, r, ' NEON ').track, 'neon');
+  assert.equal(buildScorePayload('sprint', sprint, r).track, 'aurora');
+  assert.equal(buildScorePayload('sprint', sprint, r, '').track, 'aurora');
 });
 
 test('buildScorePayload：单圈的最快圈等于总用时；真实结果应通过后端圈速一致性', () => {

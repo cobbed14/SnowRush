@@ -1,87 +1,217 @@
 {
   "version": 8,
-  "generator": "tools/build-tracks.py",
+  "generator": "tools/build-tracks.py + legacy-v7 import (verbatim)",
   "id": "aurora",
-  "name": "AURORA VEIL",
+  "name": "AURORA VERTIGO",
   "nameZh": "极光回旋",
-  "shape": "vortex",
+  "shape": "legacy-aurora-v7",
   "shapeParams": {
-    "r0": 1080.0,
-    "p": 640.0,
-    "turns": 1,
-    "handed": 1
+    "source": "design/legacy-v7/arena-track.json",
+    "ref": "backup/v7.6-pre-rebase"
   },
-  "lapLength": 27461.2,
-  "lapEstimateSec": 81.9,
-  "samples": 915,
-  "sampleStep": 30.01,
-  "minRadius": 152.0,
-  "minSelfClearance": 318.3,
-  "halfWidth": 43.95,
-  "widthPx": 31,
+  "lapLength": 32106.8,
+  "lapEstimateSec": 95.3,
+  "samples": 268,
+  "sampleStep": 119.8,
+  "minRadius": 221.1,
+  "minSelfClearance": 267.9,
+  "halfWidth": 62.63,
+  "widthPx": 43,
   "bounds": {
     "x": [
-      -2024.7,
-      1705.2
+      -2271.5,
+      2265.3
     ],
     "z": [
-      -1545.4,
-      1864.9
+      -2365.8,
+      2347.4
     ]
   },
   "elevation": {
-    "min": 90.0,
-    "max": 732.3964,
-    "range": 642.3964,
-    "maxGrade": 0.16,
-    "terms": [
+    "min": 52.8,
+    "max": 862.2,
+    "range": 809.4,
+    "maxGrade": 0.47495,
+    "terms": [],
+    "source": "legacy height-wide.png"
+  },
+  "generation": {
+    "kind": "legacy-v7-import",
+    "seed": null,
+    "symmetric": null
+  },
+  "jumpCount": 4,
+  "barrierCount": 0,
+  "dividerCount": 2,
+  "arrowCount": 0,
+  "obstacleCount": 2,
+  "jumpStations": [
+    0.075201,
+    0.286716,
+    0.45068,
+    0.788839
+  ],
+  "jumpPattern": "legacy",
+  "obstaclePattern": "legacy_dividers",
+  "arrowKinds": {},
+  "mechanic": {
+    "id": "classic_sector",
+    "type": "legacy",
+    "nameZh": "初代回旋",
+    "nameEn": "AURORA VERTIGO",
+    "boostCount": 0,
+    "hazardCount": 0,
+    "pulseGateCount": 0
+  },
+  "legacy": {
+    "ref": "backup/v7.6-pre-rebase",
+    "commit": "8e8ecc9472056b21f26d398170f9101494663ea5",
+    "version": 7,
+    "trackId": "aurora-vertigo-v7",
+    "name": "AURORA SECTOR CIRCUIT",
+    "routePoints": 268,
+    "runtime": "legacy-v7-pipeline",
+    "snapshot": {
+      "arena-track.json": "f77da251db1008378312bb7e37f08927c109973d4cff3b96df100e9adcc966f8",
+      "aurora-v7.js": "9b09651aa7e1b30c8d6785f359fb1b865b953443a5cea0d628cfcde6378b563c",
+      "aurora-vertigo.js": "2abc2e984cb6f802b45d81b0f8f8ae76a8b4bf26c699f30c4ed08ad903c3f96a",
+      "aurora-jumps.js": "80e6a6c1fd1c5c79bfe7b8e379228d875608fdbc1e324e60eced7d41de7090ad",
+      "collision-aurora.png": "004ae776c126b7e9ac51aef986ed227f55e27c9aca6dc0608cde6d02d82b3997",
+      "height-wide.png": "85a8f6b0e1f289926ad3b4ab1d6ad83e441d0d19298b3ed54b4ff9cbd6d4ccee"
+    },
+    "untouchedPixels": 0,
+    "totalPixels": 4194304,
+    "dividerCount": 2,
+    "mapsVerbatim": true,
+    "jumps": [
       {
-        "k": 1,
-        "amp": 0.84,
-        "phase": -2.45,
-        "sharp": 2.75
+        "legacyId": "polar",
+        "name": "POLAR LEAP",
+        "station": 0.075201,
+        "footStation": 0.074268,
+        "targetStation": 0.156734,
+        "arc": 160,
+        "chord": 1113.3,
+        "flightFrames": 226
       },
       {
-        "k": 3,
-        "amp": 0.27,
-        "phase": 1.7,
-        "sharp": 2.88
+        "legacyId": "aurora",
+        "name": "AURORA LEAP",
+        "station": 0.286716,
+        "footStation": 0.286586,
+        "targetStation": 0.367874,
+        "arc": 140,
+        "chord": 855.18,
+        "flightFrames": 183
+      },
+      {
+        "legacyId": "titan",
+        "name": "TITAN ASCENT",
+        "station": 0.45068,
+        "footStation": 0.451667,
+        "targetStation": 0.567727,
+        "arc": 125,
+        "chord": 948.35,
+        "flightFrames": 204
+      },
+      {
+        "legacyId": "zenith",
+        "name": "ZENITH SOAR",
+        "station": 0.788839,
+        "footStation": 0.788013,
+        "targetStation": 0.878474,
+        "arc": 100,
+        "chord": 1106.39,
+        "flightFrames": 220
       }
     ]
   },
-  "jumpCount": 4,
-  "barrierCount": 4,
-  "arrowCount": 34,
-  "arrowKinds": {
-    "jump": 4,
-    "left": 4,
-    "right": 2,
-    "straight": 24
+  "legacyPattern": {
+    "source": "design/legacy-v7 (arena-track.json + aurora-vertigo.js + aurora-jumps.js)",
+    "halfWidth": 62.63,
+    "lapLength": 32106.8,
+    "ramp": {
+      "length": 64,
+      "halfWidth": 15,
+      "rise": 12,
+      "landingInset": 28,
+      "lipScan": 55,
+      "minLaunchSpeed": 1.15,
+      "cruiseSpeed": 5.4,
+      "minFlightFrames": 110,
+      "maxFlightFrames": 230
+    },
+    "jumps": [
+      {
+        "legacyId": "polar",
+        "station": 0.075201,
+        "targetDelta": 0.081533,
+        "arc": 160,
+        "chord": 1113.3,
+        "flightFrames": 226
+      },
+      {
+        "legacyId": "aurora",
+        "station": 0.286716,
+        "targetDelta": 0.081158,
+        "arc": 140,
+        "chord": 855.18,
+        "flightFrames": 183
+      },
+      {
+        "legacyId": "titan",
+        "station": 0.45068,
+        "targetDelta": 0.117047,
+        "arc": 125,
+        "chord": 948.35,
+        "flightFrames": 204
+      },
+      {
+        "legacyId": "zenith",
+        "station": 0.788839,
+        "targetDelta": 0.089635,
+        "arc": 100,
+        "chord": 1106.39,
+        "flightFrames": 220
+      }
+    ],
+    "obstacles": [
+      {
+        "id": "divider-1",
+        "station": 0.0113806,
+        "side": -1,
+        "gridDistance": 357.65
+      },
+      {
+        "id": "divider-2",
+        "station": 0.01809701,
+        "side": 1,
+        "gridDistance": 576.75
+      }
+    ],
+    "obstacleProfile": {
+      "inner": 24.0,
+      "outer": 62.0,
+      "radius": 11.0,
+      "topHeight": 3.4,
+      "apron": 7.0,
+      "anchorOuter": 64.0
+    }
   },
   "outputs": {
     "collision": {
-      "path": "client/public/hexgl/textures/tracks/aurora/collision.png",
-      "sha256": "91425e35d86efbed1ea7f22ecf0b2c675e5f43b97d7a32eebd89cb9dfcf3a77f",
-      "bytes": 33792,
-      "roadPixels": 296364,
-      "ringPixels": 54069,
-      "barrierPixels": {
-        "aurora-bulwark-1": 42,
-        "aurora-bulwark-2": 43,
-        "aurora-bulwark-3": 43,
-        "aurora-bulwark-4": 45
-      },
-      "rampPixels": {
-        "aurora-jump-1": 351,
-        "aurora-jump-2": 350,
-        "aurora-jump-3": 352,
-        "aurora-jump-4": 351
-      }
+      "path": "client/public/hexgl/textures/tracks/cityscape/collision-aurora.png",
+      "sha256": "004ae776c126b7e9ac51aef986ed227f55e27c9aca6dc0608cde6d02d82b3997",
+      "bytes": 34764,
+      "verbatim": true,
+      "roadPixels": 477292,
+      "ringPixels": 234
     },
     "height": {
-      "path": "client/public/hexgl/textures/tracks/aurora/height.png",
-      "sha256": "249ff1d35abbab007e8ec5fd858dadfe3fe1656d2ac65062b93cee8087929618",
-      "bytes": 125408
+      "path": "client/public/hexgl/textures/tracks/cityscape/height-wide.png",
+      "sha256": "85a8f6b0e1f289926ad3b4ab1d6ad83e441d0d19298b3ed54b4ff9cbd6d4ccee",
+      "bytes": 156142,
+      "verbatim": true
     }
   }
 }

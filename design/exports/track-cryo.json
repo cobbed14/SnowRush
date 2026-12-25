@@ -2,93 +2,126 @@
   "version": 8,
   "generator": "tools/build-tracks.py",
   "id": "cryo",
-  "name": "CRYO CRESCENT",
-  "nameZh": "霜晶新月",
-  "shape": "rose",
+  "name": "VERDANT MAW",
+  "nameZh": "幽林秘境",
+  "shape": "random",
   "shapeParams": {
-    "R0": 1500.0,
-    "d": 0.65,
-    "k": 5,
-    "phase": 0.35,
-    "swirl": -0.3
+    "seed": 78,
+    "R0": 1750.0,
+    "K": 14,
+    "ncomp": 8,
+    "amp": 0.8,
+    "decay": 0.35,
+    "calm": 0.62,
+    "lo": 700.0,
+    "hi": 2450.0
   },
-  "lapLength": 22546.0,
-  "lapEstimateSec": 80.9,
-  "samples": 752,
+  "lapLength": 20986.0,
+  "lapEstimateSec": 94.4,
+  "samples": 700,
   "sampleStep": 29.98,
-  "minRadius": 124.5,
-  "minSelfClearance": 724.2,
+  "minRadius": 124.3,
+  "minSelfClearance": 584.9,
   "halfWidth": 43.95,
   "widthPx": 31,
   "bounds": {
     "x": [
-      -2416.4,
-      2295.8
+      -2442.8,
+      2293.0
     ],
     "z": [
-      -2168.5,
-      2466.4
+      -2370.5,
+      2449.9
     ]
   },
   "elevation": {
     "min": 90.0046,
-    "max": 543.5151,
-    "range": 453.5105,
+    "max": 385.2258,
+    "range": 295.2212,
     "maxGrade": 0.16,
     "terms": [
       {
         "k": 5,
-        "amp": 0.26,
-        "phase": -0.25,
-        "sharp": 2.4
+        "amp": 0.28,
+        "phase": 0.85,
+        "sharp": 1.4
+      },
+      {
+        "k": 2,
+        "amp": 0.45,
+        "phase": -1.15,
+        "sharp": 1.5
       },
       {
         "k": 1,
-        "amp": 0.95,
-        "phase": -0.46,
-        "sharp": 3.63
-      },
-      {
-        "k": 3,
-        "amp": 0.3,
-        "phase": 1.85,
-        "sharp": 3.37
+        "amp": 0.28,
+        "phase": 0.35,
+        "sharp": 1.4
       }
     ]
   },
+  "generation": {
+    "kind": "random",
+    "seed": 78,
+    "symmetric": false
+  },
+  "jumpPattern": "v8_bulwark",
+  "obstaclePattern": "v8_bulwark",
   "jumpCount": 4,
   "barrierCount": 4,
-  "arrowCount": 35,
+  "dividerCount": 0,
+  "obstacleCount": 4,
+  "jumpStations": [
+    0.121091,
+    0.346,
+    0.578,
+    0.863818
+  ],
+  "arrowCount": 34,
   "arrowKinds": {
     "jump": 4,
-    "left": 6,
-    "right": 6,
-    "straight": 19
+    "left": 5,
+    "right": 7,
+    "straight": 18
+  },
+  "mechanic": {
+    "id": "drift_overcharge",
+    "type": "driftOvercharge",
+    "nameZh": "藤脉回流",
+    "nameEn": "DRIFT OVERCHARGE",
+    "boostCount": 0,
+    "hazardCount": 0,
+    "pulseGateCount": 0,
+    "physics": {
+      "driftChargeRate": 0.034,
+      "driftMinCharge": 0.24
+    }
   },
   "outputs": {
     "collision": {
       "path": "client/public/hexgl/textures/tracks/cryo/collision.png",
-      "sha256": "5e40833626c51ac9e680a15f02a407ec21709d8cb59ad4d55f305596ad03013e",
-      "bytes": 35741,
-      "roadPixels": 243323,
-      "ringPixels": 44373,
+      "sha256": "9f0406603926e3e796ef0e537d0ee2d5af7fb85f0dd8f8f743d6d18b328fcad0",
+      "bytes": 33247,
+      "roadPixels": 226636,
+      "ringPixels": 41446,
       "barrierPixels": {
         "cryo-bulwark-1": 44,
-        "cryo-bulwark-2": 45,
-        "cryo-bulwark-3": 44,
+        "cryo-bulwark-2": 42,
+        "cryo-bulwark-3": 43,
         "cryo-bulwark-4": 44
       },
       "rampPixels": {
         "cryo-jump-1": 352,
-        "cryo-jump-2": 349,
-        "cryo-jump-3": 351,
-        "cryo-jump-4": 350
-      }
+        "cryo-jump-2": 350,
+        "cryo-jump-3": 350,
+        "cryo-jump-4": 353
+      },
+      "dividerPixels": {}
     },
     "height": {
       "path": "client/public/hexgl/textures/tracks/cryo/height.png",
-      "sha256": "e9bb2c56554aefb80ea0124e926f35fea4a5eeb4b9ee8b2a1a237206196035de",
-      "bytes": 109619
+      "sha256": "7aaefebe2d61acba5c76bd1b230d2ff4564a41dab3fa99037675595e7e531387",
+      "bytes": 113271
     }
   }
 }

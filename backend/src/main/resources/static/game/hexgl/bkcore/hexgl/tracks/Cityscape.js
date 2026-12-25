@@ -49,6 +49,9 @@ bkcore.hexgl.tracks.Cityscape = {
 	{
 		var pack = (typeof window !== 'undefined') ? window.HEXRUSH_ACTIVE_TRACK : null;
 		if(!pack) return null;
+		// v9 circuit 01 (original v7 AURORA VERTIGO): keep the untouched legacy
+		// spawn, stock Cityscape meshes and default checkpoints.
+		if(pack.legacy && pack.legacy.runtime === 'legacy-v7-pipeline') return null;
 		var list = [];
 		for(var i = 0; i < pack.checkpoints.length; i++) list.push(i);
 		this.spawn = { x: pack.spawn.x, y: pack.spawn.y, z: pack.spawn.z };

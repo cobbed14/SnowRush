@@ -694,6 +694,12 @@ a { color: var(--cyan); }
 .track-tagline { margin: 0; padding: 11px 17px 0; color: #a9c9dc; font-size: 11px; line-height: 1.65; }
 .legend-jump { width: 0 !important; height: 0 !important; border-radius: 0 !important; background: transparent !important; border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 9px solid #ffd36b; filter: drop-shadow(0 0 4px rgba(255, 211, 107, 0.65)); }
 .legend-gate { width: 13px !important; height: 4px !important; border-radius: 2px !important; background: #ff5b5b !important; box-shadow: 0 0 6px rgba(255, 91, 91, 0.75); }
+/* v8.1 mechanic legend swatches — only shown for circuits that actually carry the feature. */
+.legend-divider { width: 13px !important; height: 5px !important; border-radius: 3px !important; background: #ffb84d !important; }
+.legend-boost { width: 11px !important; height: 5px !important; border-radius: 1px !important; background: #ffb347 !important; box-shadow: 0 0 6px rgba(255, 154, 60, 0.8); }
+.legend-hazard { width: 12px !important; height: 7px !important; border-radius: 2px !important; background: rgba(46, 26, 8, 0.95) !important; border: 1px dashed #ff6b3d; }
+.legend-pulse { width: 13px !important; height: 3px !important; border-radius: 2px !important; background: var(--track-accent, #5ce8ff) !important; box-shadow: 0 0 6px var(--track-accent, #5ce8ff); }
+.hero-map-legend span[hidden] { display: none; }
 .track-deck { margin-top: 14px; padding: clamp(16px, 1.8vw, 24px); border-radius: 21px; border: 1px solid rgba(116, 209, 242, 0.2); background: linear-gradient(150deg, rgba(10, 33, 57, 0.86), rgba(5, 20, 37, 0.9)); }
 .track-deck-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; margin-bottom: 14px; }
 .track-deck-head h2 { margin: 4px 0 0; font-size: clamp(20px, 1.9vw, 27px); letter-spacing: 0.02em; }

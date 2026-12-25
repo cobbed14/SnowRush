@@ -1,11 +1,12 @@
 'use strict';
 
-// HexRush 独立离线版 · 本地档案与业务规则。
+// HexRush 独立离线版 · 本地档案与业务规则（v9.1：星星与排行榜按「赛道 × 赛制」隔离）。
 // 规则与后端 Java 实现保持一致：
-//   backend/src/main/java/com/snowrush/game/AchievementService.java（星级阈值、皮肤定价）
-//   backend/src/main/java/com/snowrush/game/GameService.java（成绩校验、积分、排行）
-// 唯一有意的差异：独立离线版默认全舰开放（skins 全部 owned，pricePaid=0），
-// 新玩家无需联网刷星即可直接驾驶 Ship 03；星级评定、个人最佳与本地排行榜仍照常计算。
+//   backend/src/main/java/com/snowrush/game/AchievementService.java（5 赛道 × 3 赛制星级阈值、飞艇固定定价）
+//   backend/src/main/java/com/snowrush/game/GameService.java（成绩校验、积分、按赛道分隔的排行）
+//   backend/src/main/java/com/snowrush/game/TrackCatalog.java（五条赛道 id 与显示名）
+// 独立离线版与在线/网页版规则一致：新账号只拥有免费 Feisar，其余飞艇须用成就星星兑换（★ 4/8/13/19）。
+// 星级评定、个人最佳、本地排行榜与兑换记录均落在本地档案（purchases），离线重启后保留。
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,24 +17,64 @@ const MODES = Object.freeze({
   circuit: Object.freeze({ name: '三圈正赛', laps: 3, parMs: 240_000, basePoints: 350, pointsPerSecond: 1, collisionPenalty: 5 }),
   grandprix: Object.freeze({ name: '极速大奖赛', laps: 3, parMs: 240_000, basePoints: 500, pointsPerSecond: 1, collisionPenalty: 8 }),
 });
+const MODE_IDS = Object.freeze(Object.keys(MODES));
 const DEFAULT_MODE = 'circuit';
 
-// 参数顺序对应 1★ / 2★ / 3★ 阈值（毫秒）。与 AchievementService.STAR_RULES 完全一致。
+// 五条赛道（顺序与 TrackCatalog.IDS / client/src/config.js TRACKS 一致）。
+const TRACK_CATALOG = Object.freeze([
+  Object.freeze({ id: 'aurora', name: 'AURORA VERTIGO', nameZh: '极光回旋' }),
+  Object.freeze({ id: 'magma', name: 'CINDER CALDERA', nameZh: '赤焰火山' }),
+  Object.freeze({ id: 'neon', name: 'NEON METROPOLIS', nameZh: '霓虹都会' }),
+  Object.freeze({ id: 'cryo', name: 'VERDANT MAW', nameZh: '幽林秘境' }),
+  Object.freeze({ id: 'solar', name: 'DUNE EMPIRE', nameZh: '流金沙海' }),
+]);
+const TRACKS = Object.freeze(TRACK_CATALOG.map((t) => t.id));
+const DEFAULT_TRACK = 'aurora';
+
+// 参数顺序对应 1★ / 2★ / 3★ 阈值（毫秒）。与 AchievementService.STAR_RULES 完全一致（5 赛道 × 3 赛制）。
+function rule(oneStarMs, twoStarMs, threeStarMs) {
+  return Object.freeze({ oneStarMs, twoStarMs, threeStarMs });
+}
 const STAR_RULES = Object.freeze({
-  sprint: Object.freeze({ oneStarMs: 115_000, twoStarMs: 100_000, threeStarMs: 91_000 }),
-  circuit: Object.freeze({ oneStarMs: 345_000, twoStarMs: 298_000, threeStarMs: 270_000 }),
-  grandprix: Object.freeze({ oneStarMs: 336_000, twoStarMs: 293_000, threeStarMs: 265_000 }),
+  aurora: Object.freeze({
+    sprint: rule(115_000, 100_000, 91_000),
+    circuit: rule(345_000, 298_000, 270_000),
+    grandprix: rule(336_000, 293_000, 265_000),
+  }),
+  magma: Object.freeze({
+    sprint: rule(105_000, 91_000, 83_000),
+    circuit: rule(317_000, 274_000, 248_000),
+    grandprix: rule(309_000, 269_000, 243_000),
+  }),
+  neon: Object.freeze({
+    sprint: rule(132_000, 115_000, 104_000),
+    circuit: rule(397_000, 343_000, 310_000),
+    grandprix: rule(387_000, 337_000, 305_000),
+  }),
+  cryo: Object.freeze({
+    sprint: rule(113_000, 99_000, 90_000),
+    circuit: rule(341_000, 295_000, 267_000),
+    grandprix: rule(332_000, 290_000, 262_000),
+  }),
+  solar: Object.freeze({
+    sprint: rule(102_000, 89_000, 81_000),
+    circuit: rule(308_000, 266_000, 241_000),
+    grandprix: rule(300_000, 262_000, 237_000),
+  }),
 });
 
-// 顺序与 client/src/ship-catalog.js 的 SHIPS 保持一致；basePrice 为「每张地图」的基准价。
+// 飞艇固定定价（★）：0 / 4 / 8 / 13 / 19，逐艘严格递增，合计 44 / 45 总产出。
+// 顺序与 client/src/ship-catalog.js 的 SHIPS 保持一致。
 const SKINS = Object.freeze([
-  Object.freeze({ id: 'feisar', name: 'Feisar', basePrice: 0 }),
-  Object.freeze({ id: 'overtone', name: 'Overtone', basePrice: 1 }),
-  Object.freeze({ id: 'xstarfighter', name: 'X-Star', basePrice: 2 }),
-  Object.freeze({ id: 'fighter', name: 'Fighter', basePrice: 2 }),
-  Object.freeze({ id: 'ship03', name: 'Ship 03', basePrice: 3 }),
+  Object.freeze({ id: 'feisar', name: 'Feisar', price: 0 }),
+  Object.freeze({ id: 'overtone', name: 'Overtone', price: 4 }),
+  Object.freeze({ id: 'xstarfighter', name: 'X-Star', price: 8 }),
+  Object.freeze({ id: 'fighter', name: 'Fighter', price: 13 }),
+  Object.freeze({ id: 'ship03', name: 'Ship 03', price: 19 }),
 ]);
 const STARS_PER_MODE = 3;
+const MAX_STARS_PER_TRACK = 3 * STARS_PER_MODE; // 9
+const TOTAL_STARS = TRACKS.length * MAX_STARS_PER_TRACK; // 45
 const LIMITS = Object.freeze({ MIN_TOTAL_MS: 5_000, MAX_TOTAL_MS: 3_600_000, MIN_LAP_MS: 2_000, MAX_BOOST_COUNT: 10_000, MAX_COLLISIONS: 100_000, MAX_SPEED_KPH: 2_000 });
 
 class StoreError extends Error {
@@ -50,7 +91,9 @@ const notFound = (message) => new StoreError(404, message);
 const conflict = (message) => new StoreError(409, message);
 
 function emptyDb() {
-  return { version: 1, nextUserId: 1, nextRecordId: 1, users: [], sessions: {}, records: [] };
+  // version 3：records 带 track 字段；purchases 记录已兑换飞艇（v9.1 起离线与在线一样用星星兑换）。
+  // v9.0 及更早的 version 1/2 档案读取时自动迁移：无 track 的成绩归入 aurora；无兑换记录 → 只拥有免费 Feisar。
+  return { version: 3, nextUserId: 1, nextRecordId: 1, users: [], sessions: {}, records: [], purchases: [] };
 }
 
 function loadDb(file) {
@@ -60,7 +103,31 @@ function loadDb(file) {
     const db = { ...emptyDb(), ...parsed };
     if (!Array.isArray(db.users)) db.users = [];
     if (!Array.isArray(db.records)) db.records = [];
+    if (!Array.isArray(db.purchases)) db.purchases = [];
+    // 旧档案中可能记录了无效/重复兑换：规范化为 {userId, skinId, pricePaid}，只保留已知收费皮肤。
+    db.purchases = db.purchases
+      .filter((p) => p && Number.isInteger(p.userId) && typeof p.skinId === 'string')
+      .map((p) => {
+        const def = SKINS.find((s) => s.id === p.skinId && s.price > 0);
+        if (!def) return null;
+        return { userId: p.userId, skinId: def.id, pricePaid: def.price, createdAt: p.createdAt || new Date(0).toISOString() };
+      })
+      .filter(Boolean);
+    const ownedKeys = new Set();
+    db.purchases = db.purchases.filter((p) => {
+      const key = `${p.userId}:${p.skinId}`;
+      if (ownedKeys.has(key)) return false;
+      ownedKeys.add(key);
+      return true;
+    });
     if (!db.sessions || typeof db.sessions !== 'object') db.sessions = {};
+    // 旧档案迁移：缺失/非法 track 的成绩统一视为 aurora（当时只有这一条赛道）。
+    db.records = db.records.map((r) => {
+      const rawTrack = typeof r.track === 'string' ? r.track.trim().toLowerCase() : '';
+      const track = Object.prototype.hasOwnProperty.call(STAR_RULES, rawTrack) ? rawTrack : DEFAULT_TRACK;
+      return r.track === track ? r : { ...r, track };
+    });
+    db.version = 3;
     return db;
   } catch (e) {
     if (e && e.code === 'ENOENT') return emptyDb();
@@ -73,21 +140,21 @@ function hashPassword(password, salt) {
   return crypto.scryptSync(String(password), Buffer.from(salt, 'hex'), 32).toString('hex');
 }
 
-function starsForRule(rule, totalMs) {
-  if (totalMs <= rule.threeStarMs) return 3;
-  if (totalMs <= rule.twoStarMs) return 2;
-  if (totalMs <= rule.oneStarMs) return 1;
+function starsForRule(ruleDef, totalMs) {
+  if (totalMs <= ruleDef.threeStarMs) return 3;
+  if (totalMs <= ruleDef.twoStarMs) return 2;
+  if (totalMs <= ruleDef.oneStarMs) return 1;
   return 0;
 }
 
 /** 与 GameService.pointsFor 同公式：基础分 + 快于标准用时的每秒加成（有上下限）- 碰撞扣分。 */
 function pointsFor(mode, totalMs, collisions) {
-  const rule = MODES[mode];
-  const savedSeconds = Math.floor((rule.parMs - totalMs) / 1000);
-  let bonus = savedSeconds * rule.pointsPerSecond;
-  bonus = Math.max(-Math.floor(rule.basePoints / 2), Math.min(500, bonus));
-  const penalty = Math.min(200, collisions * rule.collisionPenalty);
-  return Math.max(0, rule.basePoints + bonus - penalty);
+  const ruleDef = MODES[mode];
+  const savedSeconds = Math.floor((ruleDef.parMs - totalMs) / 1000);
+  let bonus = savedSeconds * ruleDef.pointsPerSecond;
+  bonus = Math.max(-Math.floor(ruleDef.basePoints / 2), Math.min(500, bonus));
+  const penalty = Math.min(200, collisions * ruleDef.collisionPenalty);
+  return Math.max(0, ruleDef.basePoints + bonus - penalty);
 }
 
 function asNumber(value, field) {
@@ -103,6 +170,17 @@ function requireMode(mode) {
   return mode;
 }
 
+/** 校验并归一化赛道 id：null/空白回退 aurora（兼容旧客户端与旧档案）；非法值 400。 */
+function resolveTrack(rawTrack) {
+  if (rawTrack == null) return DEFAULT_TRACK;
+  const id = String(rawTrack).trim().toLowerCase();
+  if (id === '') return DEFAULT_TRACK;
+  if (!Object.prototype.hasOwnProperty.call(STAR_RULES, id)) {
+    throw badRequest(`非法赛道: ${rawTrack}（仅支持 ${TRACKS.join('、')}）`);
+  }
+  return id;
+}
+
 function clampLimit(limit) {
   const n = Math.floor(Number(limit));
   if (!Number.isFinite(n)) return 20;
@@ -112,10 +190,10 @@ function clampLimit(limit) {
 /**
  * 创建离线档案存储。
  * @param {{ file: string, trackCount?: number, now?: () => number }} options
+ *   trackCount 仅为兼容旧调用保留（赛道集合固定为五条，不影响星星总产出与定价）。
  */
-function createStore({ file, trackCount = 1, now = () => Date.now() }) {
+function createStore({ file, now = () => Date.now() }) {
   if (!file) throw new Error('createStore 需要 file 路径');
-  const maps = Math.max(1, Math.floor(Number(trackCount) || 1));
   let db = loadDb(file);
 
   function persist() {
@@ -186,61 +264,94 @@ function createStore({ file, trackCount = 1, now = () => Date.now() }) {
     return user;
   }
 
-  function starsFor(mode, totalMs) {
-    requireMode(mode);
-    return starsForRule(STAR_RULES[mode], totalMs);
+  /** 某赛道某赛制某场用时对应的星级（0–3）；未知赛道/赛制抛 400。 */
+  function starsFor(rawTrack, mode, totalMs) {
+    const track = resolveTrack(rawTrack);
+    const modeId = requireMode(mode == null ? null : String(mode));
+    return starsForRule(STAR_RULES[track][modeId], Number(totalMs));
   }
 
+  /** 皮肤固定价格（★）；未知皮肤返回 0。 */
   function priceOf(skinId) {
     const def = SKINS.find((s) => s.id === skinId);
-    return def ? def.basePrice * maps : 0;
+    return def ? def.price : 0;
   }
 
-  function bestRecord(userId, mode) {
+  function isBetter(a, b) {
+    if (a.totalMs !== b.totalMs) return a.totalMs < b.totalMs;
+    if (a.bestLapMs !== b.bestLapMs) return a.bestLapMs < b.bestLapMs;
+    return a.id < b.id;
+  }
+
+  function bestRecord(userId, track, mode) {
     let best = null;
     for (const r of db.records) {
-      if (r.userId !== userId || r.mode !== mode) continue;
-      if (!best || r.totalMs < best.totalMs || (r.totalMs === best.totalMs && r.id < best.id)) best = r;
+      if (r.userId !== userId || r.track !== track || r.mode !== mode) continue;
+      if (!best || isBetter(r, best)) best = r;
     }
     return best;
   }
 
-  /** 每名用户在该赛制的最好成绩，按总用时升序；用于排行榜与名次。 */
-  function boardRecords(mode) {
+  /** 某赛道某赛制下每名用户的最好成绩，按总用时升序；用于排行榜与名次。 */
+  function boardRecords(track, mode) {
     const bestByUser = new Map();
     for (const r of db.records) {
-      if (r.mode !== mode) continue;
+      if (r.track !== track || r.mode !== mode) continue;
       const cur = bestByUser.get(r.userId);
-      if (!cur || r.totalMs < cur.totalMs || (r.totalMs === cur.totalMs && r.id < cur.id)) bestByUser.set(r.userId, r);
+      if (!cur || isBetter(r, cur)) bestByUser.set(r.userId, r);
     }
-    return Array.from(bestByUser.values()).sort((a, b) => (a.totalMs - b.totalMs) || (a.id - b.id));
+    return Array.from(bestByUser.values()).sort((a, b) => (a.totalMs - b.totalMs)
+      || (a.bestLapMs - b.bestLapMs) || (a.id - b.id));
+  }
+
+  function publicRow(r) {
+    const u = userById(r.userId);
+    return {
+      id: r.id, userId: r.userId,
+      username: u ? u.username : null, nickname: u ? u.nickname : null,
+      track: r.track, mode: r.mode, totalMs: r.totalMs, bestLapMs: r.bestLapMs, laps: r.laps,
+      topSpeedKph: r.topSpeedKph, boostCount: r.boostCount, collisions: r.collisions,
+      createdAt: r.createdAt,
+    };
   }
 
   function progress(userId) {
-    const modes = Object.keys(STAR_RULES).map((mode) => {
-      const rule = STAR_RULES[mode];
-      const best = bestRecord(userId, mode);
-      const bestTotalMs = best ? best.totalMs : null;
+    const tracks = TRACK_CATALOG.map((def) => {
+      const modes = MODE_IDS.map((mode) => {
+        const ruleDef = STAR_RULES[def.id][mode];
+        const best = bestRecord(userId, def.id, mode);
+        const bestTotalMs = best ? best.totalMs : null;
+        return {
+          track: def.id, mode, label: MODES[mode].name,
+          stars: bestTotalMs == null ? 0 : starsForRule(ruleDef, bestTotalMs),
+          bestTotalMs,
+          oneStarMs: ruleDef.oneStarMs, twoStarMs: ruleDef.twoStarMs, threeStarMs: ruleDef.threeStarMs,
+        };
+      });
       return {
-        mode, label: MODES[mode].name,
-        stars: bestTotalMs == null ? 0 : starsForRule(rule, bestTotalMs),
-        bestTotalMs,
-        oneStarMs: rule.oneStarMs, twoStarMs: rule.twoStarMs, threeStarMs: rule.threeStarMs,
+        track: def.id, name: def.name, nameZh: def.nameZh,
+        maxStars: MAX_STARS_PER_TRACK,
+        earnedStars: modes.reduce((sum, m) => sum + m.stars, 0),
+        modes,
       };
     });
-    const earnedStars = modes.reduce((sum, m) => sum + m.stars, 0);
-    const spentStars = 0;
+    const modes = tracks.flatMap((t) => t.modes);
+    const earnedStars = tracks.reduce((sum, t) => sum + t.earnedStars, 0);
+    const purchases = db.purchases.filter((p) => p.userId === userId);
+    const purchased = new Map(purchases.map((p) => [p.skinId, p]));
+    const spentStars = purchases.reduce((sum, p) => sum + (Number(p.pricePaid) || 0), 0);
     const skins = SKINS.map((def) => ({
-      id: def.id, name: def.name, price: priceOf(def.id),
-      free: def.basePrice === 0, owned: true, pricePaid: 0,
+      id: def.id, name: def.name, price: def.price,
+      free: def.price === 0,
+      owned: def.price === 0 || purchased.has(def.id),
     }));
     return {
-      trackCount: maps,
-      maxStarsPerTrack: 3 * STARS_PER_MODE,
-      totalStars: maps * 3 * STARS_PER_MODE,
+      trackCount: TRACKS.length,
+      maxStarsPerTrack: MAX_STARS_PER_TRACK,
+      totalStars: TOTAL_STARS,
       earnedStars, spentStars,
       balanceStars: Math.max(0, earnedStars - spentStars),
-      modes, skins,
+      tracks, modes, skins,
       offline: true,
     };
   }
@@ -249,8 +360,9 @@ function createStore({ file, trackCount = 1, now = () => Date.now() }) {
     const user = userById(userId);
     if (!user) throw unauthorized('请先登录');
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw badRequest('请求体不能为空');
+    const track = resolveTrack(payload.track);
     const mode = requireMode(payload.mode == null ? null : String(payload.mode));
-    const rule = MODES[mode];
+    const ruleDef = MODES[mode];
     const totalMs = Math.round(asNumber(payload.totalMs, 'totalMs'));
     const bestLapMs = Math.round(asNumber(payload.bestLapMs, 'bestLapMs'));
     const topSpeedKph = Math.round(asNumber(payload.topSpeedKph, 'topSpeedKph'));
@@ -261,77 +373,95 @@ function createStore({ file, trackCount = 1, now = () => Date.now() }) {
       throw badRequest(`totalMs 须在 ${LIMITS.MIN_TOTAL_MS}..${LIMITS.MAX_TOTAL_MS}（仅接受完赛成绩）`);
     }
     if (bestLapMs < LIMITS.MIN_LAP_MS || bestLapMs > totalMs) throw badRequest('bestLapMs 须在 2000..totalMs');
-    if (bestLapMs * rule.laps > totalMs) throw badRequest(`最快单圈与总用时矛盾：该赛制应为 ${rule.laps} 圈`);
+    if (bestLapMs * ruleDef.laps > totalMs) throw badRequest(`最快单圈与总用时矛盾：该赛制应为 ${ruleDef.laps} 圈`);
     if (topSpeedKph < 1 || topSpeedKph > LIMITS.MAX_SPEED_KPH) throw badRequest('topSpeedKph 须在 1..2000');
     if (boostCount < 0 || boostCount > LIMITS.MAX_BOOST_COUNT) throw badRequest('boostCount 须在 0..10000');
     if (collisions < 0 || collisions > LIMITS.MAX_COLLISIONS) throw badRequest('collisions 须在 0..100000');
 
     const record = {
-      id: db.nextRecordId++, userId, mode, totalMs, bestLapMs, laps: rule.laps,
+      id: db.nextRecordId++, userId, track, mode, totalMs, bestLapMs, laps: ruleDef.laps,
       topSpeedKph, boostCount, collisions, createdAt: new Date(now()).toISOString(),
     };
     db.records.push(record);
     const pointsAwarded = pointsFor(mode, totalMs, collisions);
     user.points += pointsAwarded;
 
-    const best = bestRecord(userId, mode);
-    const board = boardRecords(mode);
+    const best = bestRecord(userId, track, mode);
+    const board = boardRecords(track, mode);
     const rank = board.findIndex((r) => r.userId === userId) + 1;
-    const stars = starsForRule(STAR_RULES[mode], totalMs);
+    const stars = starsForRule(STAR_RULES[track][mode], totalMs);
     const prog = progress(userId);
     persist();
     return {
-      ok: true, recordId: record.id, mode, stars,
+      ok: true, recordId: record.id, track, mode, stars,
       starsTotal: prog.earnedStars, balanceStars: prog.balanceStars,
       best: best.totalMs, bestTotalMs: best.totalMs, bestLapMs: best.bestLapMs,
       rank, pointsAwarded,
     };
   }
 
-  function leaderboard(rawMode, rawLimit) {
+  /** 某赛道某赛制排行榜（缺省 track=aurora、mode=circuit）。 */
+  function leaderboard(rawTrack, rawMode, rawLimit) {
+    const track = resolveTrack(rawTrack);
     const mode = rawMode == null || rawMode === '' ? DEFAULT_MODE : requireMode(String(rawMode));
     const limit = clampLimit(rawLimit == null ? 20 : rawLimit);
-    return boardRecords(mode).slice(0, limit).map((r) => {
-      const u = userById(r.userId);
-      return {
-        id: r.id, userId: r.userId,
-        username: u ? u.username : null, nickname: u ? u.nickname : null,
-        mode: r.mode, totalMs: r.totalMs, bestLapMs: r.bestLapMs, laps: r.laps,
-        topSpeedKph: r.topSpeedKph, boostCount: r.boostCount, collisions: r.collisions,
-        createdAt: r.createdAt,
-      };
-    });
+    return boardRecords(track, mode).slice(0, limit).map(publicRow);
   }
 
-  function best(userId, rawMode) {
+  /** 某用户某赛道某赛制的个人最佳；无记录时 best/bestLapMs 为 null。 */
+  function best(userId, rawTrack, rawMode) {
+    const track = resolveTrack(rawTrack);
     const mode = requireMode(rawMode == null ? '' : String(rawMode));
-    const record = bestRecord(userId, mode);
+    const record = bestRecord(userId, track, mode);
     return record
-      ? { mode, best: record.totalMs, bestLapMs: record.bestLapMs, laps: record.laps }
-      : { mode, best: null, bestLapMs: null, laps: MODES[mode].laps };
+      ? { track, mode, best: record.totalMs, bestLapMs: record.bestLapMs, laps: record.laps }
+      : { track, mode, best: null, bestLapMs: null, laps: MODES[mode].laps };
   }
 
-  /** 独立离线版全舰默认拥有：兑换接口仅做契约兼容（未知皮肤 404 / 免费或已拥有 409）。 */
+  /** 用户成绩明细：track/mode 为空白表示不过滤；最新提交在前。 */
+  function myRecords(userId, rawTrack, rawMode, rawLimit) {
+    const track = rawTrack == null || String(rawTrack).trim() === '' ? null : resolveTrack(rawTrack);
+    const mode = rawMode == null || String(rawMode).trim() === '' ? null : requireMode(String(rawMode));
+    const limit = clampLimit(rawLimit == null ? 20 : rawLimit);
+    return db.records
+      .filter((r) => r.userId === userId && (track == null || r.track === track) && (mode == null || r.mode === mode))
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit)
+      .map(publicRow);
+  }
+
+  /**
+   * 用成就星星兑换皮肤（与后端 AchievementService.unlockSkin 同规则、同错误码/文案）：
+   * 未知皮肤 404；免费皮肤 400；已拥有 409；余额不足 400；成功写入 purchases 并返回最新 progress。
+   */
   function unlockSkin(userId, rawSkinId) {
     const user = userById(userId);
     if (!user) throw unauthorized('请先登录');
     const id = typeof rawSkinId === 'string' ? rawSkinId.trim().toLowerCase() : '';
     const def = SKINS.find((s) => s.id === id);
     if (!def) throw notFound(`未知皮肤: ${rawSkinId}`);
-    if (def.basePrice === 0) throw badRequest('该皮肤免费，无需兑换');
-    throw conflict(`已拥有该皮肤: ${def.name}`);
+    if (def.price === 0) throw badRequest('该皮肤免费，无需兑换');
+    const before = progress(userId);
+    if (before.skins.some((s) => s.id === id && s.owned)) throw conflict(`已拥有该皮肤: ${def.name}`);
+    if (before.balanceStars < def.price) {
+      throw badRequest(`星星不足：兑换 ${def.name} 需要 ${def.price} ★，当前可用 ${before.balanceStars} ★`);
+    }
+    db.purchases.push({ userId, skinId: id, pricePaid: def.price, createdAt: new Date(now()).toISOString() });
+    persist();
+    return { ok: true, skinId: id, name: def.name, price: def.price, progress: progress(userId) };
   }
 
   return {
-    file, trackCount: maps,
+    file, trackCount: TRACKS.length,
     register, login, authenticate, starsFor, priceOf, progress,
-    submitScore, leaderboard, best, unlockSkin,
+    submitScore, leaderboard, best, myRecords, unlockSkin,
     stats: () => ({ users: db.users.length, records: db.records.length }),
   };
 }
 
 module.exports = {
   createStore, StoreError,
-  MODES, STAR_RULES, SKINS, DEFAULT_MODE, STARS_PER_MODE, LIMITS,
+  MODES, MODE_IDS, STAR_RULES, SKINS, TRACKS, TRACK_CATALOG, DEFAULT_TRACK, DEFAULT_MODE,
+  STARS_PER_MODE, MAX_STARS_PER_TRACK, TOTAL_STARS, LIMITS,
   starsForRule, pointsFor,
 };
