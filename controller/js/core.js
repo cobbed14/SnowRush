@@ -10,7 +10,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const VERSION = '3.0.1';
+  const VERSION = '3.0.2';
   const PROTOCOL_VERSION = 3;
 
   /** 时间约定（毫秒）。与 docs/controller-protocol.md 保持一致。 */
@@ -128,6 +128,25 @@
     const c = Math.cos(a);
     const s = Math.sin(a);
     return { sx: gx * c - gy * s, sy: gx * s + gy * c };
+  }
+
+  /**
+   * v3.0.2 页面横屏保护：浏览器不支持/拒绝原生锁横屏且视口回到竖屏时，手柄页用 CSS 把界面
+   * 顺时针旋转 90° 当作横屏显示。此时逻辑屏幕相对真实屏幕多转了 +90°，体感投影必须使用
+   * 同一个虚拟角度，否则左右转向/前后俯仰会整体错位 90°。不涉及任何系统旋转设置。
+   */
+  function virtualOrientationAngle(actualAngle, pageLandscape) {
+    const a = normalizeAngle(actualAngle);
+    return pageLandscape ? (a + 90) % 360 : a;
+  }
+
+  /**
+   * 是否由页面自身保持横屏。只对「触屏手柄页 + 已开始操控 + 页面在前台可见 + 当前视口竖屏」生效；
+   * 键盘模式、未开始的引导页、已切到后台/其他 App 的页面都不接管方向。
+   */
+  function shouldHoldPageLandscape(flags) {
+    const f = flags || {};
+    return f.inputMode === 'touch' && !!f.started && !!f.visible && !!f.portrait;
   }
 
   /** 读取当前屏幕方向角（度）。优先 screen.orientation.angle，回退 window.orientation。 */
@@ -598,6 +617,8 @@
     normalizeAngle: normalizeAngle,
     gravityComponents: gravityComponents,
     screenProjection: screenProjection,
+    virtualOrientationAngle: virtualOrientationAngle,
+    shouldHoldPageLandscape: shouldHoldPageLandscape,
     readOrientationAngle: readOrientationAngle,
     createTiltMapper: createTiltMapper,
     composeInput: composeInput,

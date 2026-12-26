@@ -1,10 +1,20 @@
 # HexRush 手机竞速手柄（协议 v3 · v6 历史入口）
 
-> **v7 更新**：主版本手机不再只是 PC 的手柄，而是在 `/game/arena/index.html` 直接运行完整 3D 游戏并与好友手机同场联机。源码在 `client/public/arena/`，说明见根 [README](../README.md) 与 [docs/v7-party-checkpoints.md](../docs/v7-party-checkpoints.md)。本目录的陀螺仪手柄保留给旧 `/game/index.html` 单人 PC 模式，54 项旧测试仍通过。
+> **v7 更新**：主版本手机不再只是 PC 的手柄，而是在 `/game/arena/index.html` 直接运行完整 3D 游戏并与好友手机同场联机。源码在 `client/public/arena/`，说明见根 [README](../README.md) 与 [docs/v7-party-checkpoints.md](../docs/v7-party-checkpoints.md)。本目录的陀螺仪手柄保留给旧 `/game/index.html` 单人 PC 模式，58 项控制器测试通过。
 
 纯静态 HTML/CSS/JS、无构建与运行时依赖。手机浏览器与 PC 扫码配对后，经 Netty 网关以 30Hz 发送竞速输入；同时接收 PC 下行的 `race_state`，显示速度 / 圈数 / 护盾 / 漂移充能，并在真实碰撞时调用振动 API。
 
 **手机端只使用陀螺仪体感控制方向，不提供虚拟摇杆**：左右倾角 → `steer`，前倾 → `throttle`，后仰 → `brake`；屏幕上的 GYRO LINK 姿态仪是纯展示，不接收触摸。若浏览器没有 `DeviceOrientationEvent`、权限被拒绝或收不到传感器样本，页面会明确提示，可改用系统浏览器或 PC 键盘，不会偷偷降级为摇杆。
+
+## 仅手柄页生效的横屏保护（v3.0.2）
+
+不修改手机系统的自动旋转/方向锁定设置，也不需要预先关闭系统自动旋转。只有在本手柄页点「启用体感并开始」进入实际操控、且页面在前台可见时才接管横屏：
+
+1. 点击手势内同步请求全屏，全屏成功后再调用 `screen.orientation.lock('landscape')`；失败短暂重试一次。支持原生 Screen Orientation API 的浏览器（Android Chrome / Edge 等）会由浏览器把整个页面锁为横屏。
+2. 浏览器不支持或拒绝原生锁（如 iOS Safari、部分内置浏览器）且物理视口变回竖屏时，页面自动给 `<html>` 加 `hr-page-landscape`：用 CSS 将手柄界面顺时针旋转 90° 并按逻辑横屏重新排版（容器查询单位 `cqw/cqh`），竖屏提示遮罩在此期间隐藏；同时把体感投影使用的屏幕角度虚拟加 90°，保证左右转向/前后俯仰不错位。
+3. 切到后台、锁屏、切换其他 App、关闭或离开页面时立即释放原生方向锁（`screen.orientation.unlock()`）并移除页面内旋转 class；回到手柄页时若操控仍在则重新尝试原生锁（浏览器要求用户手势时会先由页面内旋转兜底，并在下一次真实触摸补原生锁）。其他网页/App 与系统方向设置完全不受影响。
+
+页面调试钩子 `window.__controller.getSnapshot().landscapeGuard` 会返回当前模式（`native` / `page-css` / `none`）、物理与虚拟角度、视口是否竖屏等，便于真机排查。
 
 ## 运行
 
@@ -15,7 +25,7 @@
 ```bash
 npm run serve          # HTTP 8080 + ws 同端口，打开 http://127.0.0.1:8080/controller/?code=1234&ws=same
 npm run serve:https    # 使用 certs 下开发证书
-npm test               # core + ws/重连 + 真实 TCP/RFC6455 mock 网关，共 54 个测试
+npm test               # core + ws/重连 + 真实 TCP/RFC6455 mock 网关，共 58 个测试
 ```
 
 `config.js` 的 `wsBase`、`inputHz` 可调；URL `?ws=ws://IP:19443/ws` 可覆盖网关。`?input=touch|keyboard` 可强制输入方式，`?autostart=1` 跳过首次引导，`?debug=1` 显示桌面调试滑块与实时输入日志。
@@ -46,7 +56,7 @@ npm test               # core + ws/重连 + 真实 TCP/RFC6455 mock 网关，共
 
 输入默认值：`steer/airbrake ∈ [-1,1]`（左负右正），`throttle/brake/drift ∈ [0,1]`。体感通过重力向量在屏幕上的投影相对校准中立位计算，带低通、死区、线性量程和屏幕旋转补偿。按钮可多点同时按住；`composeInput` 将推进 / 刹车 / 漂移按钮强制为 1，不会改变当前的倾斜转向量。按钮点击本身不再占用触觉振动，振动只用于 PC 真实碰撞。
 
-## 协议 v3（`window.ControllerCore`，`VERSION 3.0.1`）
+## 协议 v3（`window.ControllerCore`，`VERSION 3.0.2`）
 
 ```json
 {"type":"input","seq":12,"steer":-0.35,"throttle":0.8,"brake":0,"airbrake":0,"drift":1}

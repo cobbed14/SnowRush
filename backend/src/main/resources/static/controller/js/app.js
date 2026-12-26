@@ -155,6 +155,10 @@
     hiddenAt: 0,
     recalTimer: null,
     lastAngle: null,
+    // v3.0.2 仅手柄页生效的横屏保护：原生 Screen Orientation 锁 + 不支持时的页面内旋转兜底。
+    orientationLocked: false,
+    pageLandscape: false,
+    landscapeResumePending: false,
     telemetry: null,
     hapticGate: Core.createHapticGate(),
     hapticsSupported: typeof navigator.vibrate === 'function',
@@ -426,7 +430,7 @@
   }
 
   function readAngle() {
-    return Core.readOrientationAngle(window);
+    return Core.virtualOrientationAngle(Core.readOrientationAngle(window), state.pageLandscape);
   }
 
   /**
@@ -576,7 +580,37 @@
     }, delay);
   }
 
+  function pageIsVisible() {
+    return document.visibilityState !== 'hidden';
+  }
+
+  function viewportIsPortrait() {
+    try {
+      if (typeof window.matchMedia === 'function') return window.matchMedia('(orientation: portrait)').matches;
+    } catch (e) { /* ignore */ }
+    return window.innerHeight > window.innerWidth;
+  }
+
+  /**
+   * v3.0.2：只有「触屏手柄页 + 已开始操控 + 页面在前台 + 物理视口为竖屏」时，
+   * 才加 html.hr-page-landscape 用 CSS 将界面顺时针旋转 90°；不改手机任何系统设置。
+   * 一旦真实横屏、手柄页切后台、离开页面或回到桌面，这个 class 立即移除。
+   */
+  function updatePageLandscape() {
+    const want = Core.shouldHoldPageLandscape({
+      inputMode: state.inputMode,
+      started: state.started,
+      visible: pageIsVisible(),
+      portrait: viewportIsPortrait()
+    });
+    if (state.pageLandscape === want) return false;
+    state.pageLandscape = want;
+    try { document.documentElement.classList.toggle('hr-page-landscape', want); } catch (e) { /* ignore */ }
+    return true;
+  }
+
   function onOrientationChange() {
+    updatePageLandscape();
     const angle = readAngle();
     if (state.lastAngle === angle) return;
     state.lastAngle = angle;
@@ -587,17 +621,22 @@
     }
   }
 
+  function syncViewportState() {
+    onOrientationChange();
+    updateLiveUI();
+  }
+
   function bindOrientationEvents() {
     try {
       if (screen.orientation && typeof screen.orientation.addEventListener === 'function') {
-        screen.orientation.addEventListener('change', onOrientationChange);
+        screen.orientation.addEventListener('change', syncViewportState);
       }
     } catch (e) { /* ignore */ }
     window.addEventListener('orientationchange', function () {
-      setTimeout(onOrientationChange, 60);
+      setTimeout(syncViewportState, 60);
     });
     window.addEventListener('resize', function () {
-      setTimeout(onOrientationChange, 60);
+      setTimeout(syncViewportState, 60);
       updateLiveUI();
     });
   }
@@ -606,23 +645,88 @@
    * 全屏 / 方向锁定 / Wake Lock
    * ==================================================================== */
 
+  /** 返回 Promise<boolean>：是否真正进入全屏（iOS Safari 等不支持时 false）。 */
   function requestFullscreenSafe() {
-    try {
-      const de = document.documentElement;
-      if (!document.fullscreenElement && de.requestFullscreen) {
-        const p = de.requestFullscreen({ navigationUI: 'hide' });
-        if (p && typeof p.catch === 'function') p.catch(function () { /* iOS Safari 不支持，忽略 */ });
-      }
-    } catch (e) { /* ignore */ }
+    return new Promise(function (resolve) {
+      try {
+        const de = document.documentElement;
+        if (document.fullscreenElement) { resolve(true); return; }
+        if (!de || typeof de.requestFullscreen !== 'function') { resolve(false); return; }
+        let p = null;
+        try {
+          p = de.requestFullscreen({ navigationUI: 'hide' });
+        } catch (e) {
+          try { p = de.requestFullscreen(); } catch (e2) { resolve(false); return; }
+        }
+        if (p && typeof p.then === 'function') {
+          p.then(function () { resolve(true); }).catch(function () {
+            // options 形式在个别旧内核上可能被拒绝，退回无参数调用再试一次。
+            try {
+              const retry = de.requestFullscreen();
+              if (retry && typeof retry.then === 'function') {
+                retry.then(function () { resolve(true); }).catch(function () { resolve(false); });
+              } else resolve(!!document.fullscreenElement);
+            } catch (e2) { resolve(false); }
+          });
+        } else resolve(!!document.fullscreenElement);
+      } catch (e) { resolve(false); }
+    });
   }
 
+  /** 返回 Promise<boolean>：浏览器是否接受原生横屏锁定（需全屏 + 支持 Screen Orientation API）。 */
   function lockLandscapeSafe() {
-    try {
-      if (screen.orientation && typeof screen.orientation.lock === 'function') {
+    return new Promise(function (resolve) {
+      try {
+        if (!screen.orientation || typeof screen.orientation.lock !== 'function') { resolve(false); return; }
         const p = screen.orientation.lock('landscape');
-        if (p && typeof p.catch === 'function') p.catch(function () { /* 需要全屏/用户手势，失败忽略 */ });
-      }
+        if (p && typeof p.then === 'function') {
+          p.then(function () { resolve(true); }).catch(function () { resolve(false); });
+        } else resolve(true);
+      } catch (e) { resolve(false); }
+    });
+  }
+
+  function orientationDelay(ms) {
+    return new Promise(function (resolve) { setTimeout(resolve, ms); });
+  }
+
+  /**
+   * 只在「已开始操控的触屏手柄页且在前台」申请锁：先全屏，再锁横屏，失败短暂重试一次。
+   * 无论原生锁是否成功，只要视口仍为竖屏就由 updatePageLandscape() 的页面内旋转兜底，
+   * 因此不支持 orientation.lock 的浏览器（如 iOS Safari）也不会被竖屏遮罩打断。
+   */
+  function acquireLandscapeHold() {
+    if (state.inputMode !== 'touch' || !state.started || !pageIsVisible()) return Promise.resolve(false);
+    updatePageLandscape();
+    const fullscreenReady = document.fullscreenElement ? Promise.resolve(true) : requestFullscreenSafe();
+    return fullscreenReady.then(function (fs) {
+      if (!fs || !state.started || state.inputMode !== 'touch' || !pageIsVisible()) return false;
+      return lockLandscapeSafe().then(function (locked) {
+        if (locked) return true;
+        return orientationDelay(180).then(function () {
+          if (!state.started || !pageIsVisible()) return false;
+          return lockLandscapeSafe();
+        });
+      });
+    }).then(function (locked) {
+      state.orientationLocked = !!locked;
+      if (locked) state.landscapeResumePending = false;
+      updatePageLandscape();
+      return !!locked;
+    }).catch(function () {
+      state.orientationLocked = false;
+      updatePageLandscape();
+      return false;
+    });
+  }
+
+  /** 页面切后台/离开时主动释放原生方向锁；页面内 CSS 保护只随页面隐藏自动撤掉。 */
+  function releaseLandscapeHold() {
+    state.orientationLocked = false;
+    try {
+      if (screen.orientation && typeof screen.orientation.unlock === 'function') screen.orientation.unlock();
     } catch (e) { /* ignore */ }
+    updatePageLandscape();
   }
 
   async function requestWakeLock() {
@@ -979,6 +1083,7 @@
   function beginSession() {
     if (state.started) return;
     state.started = true;
+    updatePageLandscape();
     hideAllOverlays();
     applyModeUI();
     startConnection();
@@ -988,14 +1093,14 @@
   function onStartTilt() {
     if (state.starting) return;
     state.starting = true;
-    requestFullscreenSafe();
-    lockLandscapeSafe();
     state.mode = 'tilt';
     hideAllOverlays();
     applyModeUI();
     // 必须在点击手势的同步调用栈中发起权限请求（iOS 13+ 要求）
     const enabling = enableTilt();
     beginSession();
+    // 全屏请求同样在本次点击手势内同步发出；成功后才会申请原生横屏锁，失败由页面内旋转兜底。
+    acquireLandscapeHold();
     enabling.then(function () {
       state.starting = false;
     }).catch(function () {
@@ -1013,8 +1118,6 @@
       beginSession();
       return;
     }
-    requestFullscreenSafe();
-    lockLandscapeSafe();
     // 手机端只允许陀螺仪操控，不存在虚拟摇杆分支。
     onStartTilt();
   }
@@ -1372,6 +1475,8 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         state.hiddenAt = performance.now();
+        // 离开手柄页/切到其他 App/锁屏：立刻解除原生方向锁并撤掉页面横屏保护。
+        releaseLandscapeHold();
         if (state.mode === 'tilt') {
           neutralizeTiltOutput();
           sendInput(true);
@@ -1379,6 +1484,14 @@
         releaseAllKeys(true);
         releaseWakeLock();
       } else {
+        // 回到手柄页：若操控会话仍在，重新尝试原生横屏锁定（不支持时自动用页面内旋转兜底）。
+        syncViewportState();
+        if (state.started && state.inputMode === 'touch') {
+          acquireLandscapeHold().then(function (locked) {
+            // 从后台回来时浏览器要求下一次真实触摸才能重新进入全屏；先记下，首次触摸再补原生锁定。
+            state.landscapeResumePending = !locked && pageIsVisible();
+          });
+        }
         requestWakeLock();
         if (state.conn && state.conn.state !== 'rejected' && state.conn.state !== 'stopped') {
           state.conn.resume();
@@ -1394,10 +1507,39 @@
       }
     });
 
-    // 全屏后再次尝试锁定横屏
+    // 全屏状态变化：进入全屏后补一次原生横屏锁；用户主动退出全屏时只撤销原生锁，
+    // 若此时物理视口变回竖屏，页面内旋转兜底仍会保持手柄界面为横屏。
     document.addEventListener('fullscreenchange', function () {
-      if (document.fullscreenElement) lockLandscapeSafe();
+      if (document.fullscreenElement) {
+        if (state.started && state.inputMode === 'touch' && pageIsVisible()) {
+          lockLandscapeSafe().then(function (locked) {
+            state.orientationLocked = !!locked;
+            updatePageLandscape();
+          });
+        }
+      } else {
+        state.orientationLocked = false;
+        updatePageLandscape();
+      }
     });
+
+    // 关闭标签页、跳转离开或从 bfcache 返回：确保方向锁不会带到其他页面。
+    window.addEventListener('pagehide', function () {
+      releaseLandscapeHold();
+    });
+    window.addEventListener('pageshow', function () {
+      syncViewportState();
+      if (state.started && state.inputMode === 'touch' && pageIsVisible()) {
+        acquireLandscapeHold().then(function (locked) { state.landscapeResumePending = !locked && pageIsVisible(); });
+      }
+    });
+    // 仅当「从后台回来、原生锁还需用户手势恢复」时，在首次真实触摸上补一次全屏+原生横屏锁定；
+    // 不支持原生锁的浏览器不会在此反复请求（页面内旋转兜底一直有效）。
+    document.addEventListener('pointerdown', function () {
+      if (!state.landscapeResumePending || !state.started || state.inputMode !== 'touch' || !pageIsVisible()) return;
+      state.landscapeResumePending = false;
+      acquireLandscapeHold();
+    }, { capture: true, passive: true });
   }
 
   function init() {
@@ -1522,6 +1664,17 @@
         last: tilt.last ? { steer: tilt.last.steer, throttle: tilt.last.throttle, brake: tilt.last.brake, deltaX: tilt.last.deltaX, deltaY: tilt.last.deltaY, angle: tilt.last.angle } : null
       },
       angle: readAngle(),
+      landscapeGuard: {
+        // 仅手柄页的横屏保护：native=已获全屏并原生锁定；page-css=浏览器不支持/拒绝时页面内旋转兜底；none=未接管。
+        mode: state.pageLandscape ? 'page-css' : (state.orientationLocked ? 'native' : 'none'),
+        orientationLocked: state.orientationLocked,
+        pageCss: state.pageLandscape,
+        gestureRetryPending: state.landscapeResumePending,
+        physicalAngle: Core.readOrientationAngle(window),
+        virtualAngle: readAngle(),
+        viewport: { width: window.innerWidth, height: window.innerHeight, portrait: viewportIsPortrait() },
+        visible: pageIsVisible()
+      },
       wakeText: el.wakeText.textContent,
       overlays: {
         start: !el.overlayStart.hidden,

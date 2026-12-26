@@ -29,8 +29,6 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
 
-  --btn: min(34vh, 142px);
-  --drift-btn: min(29vh, 122px);
   --topbar-h: 46px;
 
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
@@ -70,6 +68,10 @@ button { -webkit-user-select: none; user-select: none; }
   flex-direction: column;
   overflow: hidden;
   touch-action: none;
+  /* v3.0.2：以 .app 自身为尺寸容器，页面内旋转兜底时 cqw/cqh 会按逻辑横屏宽高计算。 */
+  container-type: size;
+  --btn: min(34cqh, 142px);
+  --drift-btn: min(29cqh, 122px);
   background:
     radial-gradient(1200px 600px at 85% -10%, rgba(70, 182, 255, 0.22), transparent 60%),
     radial-gradient(900px 500px at -10% 110%, rgba(126, 224, 255, 0.12), transparent 55%),
@@ -277,7 +279,7 @@ body[data-mode="idle"] .race-readout { opacity: 0; visibility: hidden; }
   will-change: transform;
 }
 
-.bigbtn-title { font-size: clamp(18px, 5.4vh, 24px); font-weight: 800; letter-spacing: 2px; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
+.bigbtn-title { font-size: clamp(18px, 5.4cqh, 24px); font-weight: 800; letter-spacing: 2px; text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
 .bigbtn-sub { font-size: 11px; opacity: 0.82; letter-spacing: 1px; }
 
 .bigbtn.brake {
@@ -312,7 +314,7 @@ body[data-mode="idle"] .race-readout { opacity: 0; visibility: hidden; }
   background: radial-gradient(circle at 35% 26%, #fbf1ff 0%, var(--drift-2) 22%, var(--drift) 58%, var(--drift-deep) 100%);
   box-shadow: 0 10px 28px rgba(160, 108, 255, 0.42), inset 0 -7px 15px rgba(32, 8, 90, 0.42), inset 0 3px 6px rgba(255, 255, 255, 0.45);
 }
-.bigbtn.drift .bigbtn-title { font-size: clamp(17px, 4.8vh, 22px); letter-spacing: 1.5px; }
+.bigbtn.drift .bigbtn-title { font-size: clamp(17px, 4.8cqh, 22px); letter-spacing: 1.5px; }
 .bigbtn.drift .bigbtn-sub { font-size: 9px; letter-spacing: 0; white-space: nowrap; opacity: 0.9; }
 .drift-glyph { position: absolute; top: 4px; right: 12px; font-size: 22px; line-height: 1; color: rgba(255, 255, 255, 0.68); transform: rotate(-22deg); }
 .bigbtn.drift.pressed { transform: scale(0.93) rotate(-2deg); box-shadow: 0 0 0 7px rgba(190, 143, 255, 0.3), 0 0 34px rgba(165, 111, 255, 0.85); }
@@ -322,9 +324,9 @@ body[data-mode="idle"] .race-readout { opacity: 0; visibility: hidden; }
 .gyro-hud {
   position: absolute;
   z-index: 5;
-  top: clamp(9px, 2.8vh, 20px);
+  top: clamp(9px, 2.8cqh, 20px);
   left: 50%;
-  width: min(42vw, 340px);
+  width: min(42cqw, 340px);
   transform: translateX(-50%);
   padding: 9px 14px 8px;
   border-radius: 16px;
@@ -381,7 +383,7 @@ body[data-mode="idle"] .race-readout { opacity: 0; visibility: hidden; }
 .race-readout {
   position: absolute;
   z-index: 5;
-  top: clamp(9px, 2.8vh, 20px);
+  top: clamp(9px, 2.8cqh, 20px);
   right: calc(var(--sar) + 18px);
   width: 142px;
   padding: 8px 11px 9px;
@@ -465,7 +467,7 @@ body[data-mode="keyboard"] .keypad { display: flex; }
   align-items: center;
   justify-content: center;
   gap: 2px;
-  height: clamp(48px, 11.5vh, 68px);
+  height: clamp(48px, 11.5cqh, 68px);
   padding: 2px 8px 0;
   border-radius: 14px;
   border: 2px solid rgba(126, 224, 255, 0.3);
@@ -477,7 +479,7 @@ body[data-mode="keyboard"] .keypad { display: flex; }
 }
 
 .keycap b {
-  font-size: clamp(17px, 4.2vh, 23px);
+  font-size: clamp(17px, 4.2cqh, 23px);
   font-weight: 800;
   line-height: 1.05;
   letter-spacing: 0.5px;
@@ -495,13 +497,13 @@ body[data-mode="keyboard"] .keypad { display: flex; }
 .keycap[data-key="drift"] {
   grid-column: 1 / 4;
   grid-row: 4;
-  height: clamp(40px, 9vh, 52px);
+  height: clamp(40px, 9cqh, 52px);
   flex-direction: row;
   gap: 10px;
   border-color: rgba(192, 153, 255, 0.48);
   background: linear-gradient(180deg, rgba(71, 45, 124, 0.92), rgba(25, 18, 61, 0.96));
 }
-.keycap[data-key="drift"] b { font-size: clamp(14px, 3.2vh, 18px); letter-spacing: 2.5px; }
+.keycap[data-key="drift"] b { font-size: clamp(14px, 3.2cqh, 18px); letter-spacing: 2.5px; }
 .keycap[data-key="drift"] span { color: #d7c5ff; letter-spacing: 1.2px; font-size: 11px; }
 .keycap[data-key="drift"].down {
   border-color: rgba(239, 214, 255, 0.98);
@@ -552,7 +554,7 @@ body[data-mode="keyboard"] .hintbar { bottom: calc(var(--sab) + 14px); max-width
   top: calc(var(--topbar-h) + var(--sat) + 8px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(48vw, 430px);
+  width: min(48cqw, 430px);
   padding: 8px 10px;
   border-radius: 12px;
   border: 1px solid rgba(255, 181, 71, 0.45);
@@ -595,7 +597,7 @@ body[data-mode="keyboard"] .hintbar { bottom: calc(var(--sab) + 14px); max-width
   left: 50%;
   top: calc(var(--sat) + var(--topbar-h) + 14px);
   transform: translateX(-50%);
-  max-width: 82vw;
+  max-width: 82cqw;
   padding: 8px 16px;
   border-radius: 12px;
   background: rgba(8, 22, 42, 0.95);
@@ -629,7 +631,7 @@ body[data-mode="keyboard"] .hintbar { bottom: calc(var(--sab) + 14px); max-width
 }
 
 .card {
-  width: min(94vw, 560px);
+  width: min(94cqw, 560px);
   max-height: 100%;
   overflow: auto;
   padding: 18px 20px;
@@ -641,7 +643,7 @@ body[data-mode="keyboard"] .hintbar { bottom: calc(var(--sab) + 14px); max-width
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.card.narrow { width: min(92vw, 420px); }
+.card.narrow { width: min(92cqw, 420px); }
 
 .card-brand {
   display: flex;
@@ -796,6 +798,28 @@ body[data-mode="keyboard"] .hintbar { bottom: calc(var(--sab) + 14px); max-width
   .rotate-overlay { display: flex; }
 }
 
+/* v3.0.2 页面内横屏保护（仅手柄页生效，不修改手机系统旋转设置）
+ * 由 app.js 在「触屏 + 已开始操控 + 页面可见 + 物理视口竖屏」时给 <html> 加 hr-page-landscape。
+ * 浏览器不支持/拒绝原生 Screen Orientation 锁时，把整个手柄界面顺时针旋转 90°，
+ * 并按旋转后的长宽重新排版；竖屏遮罩在这段时间内必须隐藏，避免打断操控。
+ * 切后台/离开页面后 app.js 会移除 class，其他页面与应用完全不受影响。 */
+html.hr-page-landscape,
+html.hr-page-landscape body {
+  background: #071020;
+}
+html.hr-page-landscape .rotate-overlay { display: none !important; }
+html.hr-page-landscape .app {
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  width: 100vh;
+  width: 100dvh;
+  height: 100vw;
+  height: 100dvw;
+  transform-origin: center center;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
 /* ------------------------------ 响应式微调 ------------------------------ */
 
 @media (max-width: 760px) {
@@ -806,7 +830,7 @@ body[data-mode="keyboard"] .hintbar { bottom: calc(var(--sab) + 14px); max-width
 }
 
 @media (max-height: 360px) {
-  :root { --btn: min(32vh, 118px); --drift-btn: min(28vh, 104px); --topbar-h: 42px; }
+  :root { --btn: min(32cqh, 118px); --drift-btn: min(28cqh, 104px); --topbar-h: 42px; }
   .tbtn { height: 30px; font-size: 12px; }
   .hintbar { font-size: 10.5px; padding: 3px 10px; }
   .gyro-hud { padding: 6px 10px; }

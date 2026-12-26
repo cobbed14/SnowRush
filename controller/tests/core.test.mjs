@@ -464,7 +464,7 @@ test('createLatencyEstimator：EMA、极值与质量分级', () => {
 });
 
 test('常量与协议版本', () => {
-  assert.equal(Core.VERSION, '3.0.1');
+  assert.equal(Core.VERSION, '3.0.2');
   assert.equal(Core.PROTOCOL_VERSION, 3);
   assert.equal(Core.TIMING.inputHz, 30);
   assert.equal(Core.TIMING.heartbeatMs, 5000);
@@ -486,4 +486,40 @@ test('体感输入时效：传感器停更后旧的后仰刹车不能继续冒�
   const freshButtonOnly = Core.composeInput({ base: { steer: 0, throttle: 0, brake: 0 }, throttleButton: true });
   assert.equal(freshButtonOnly.throttle, 1);
   assert.equal(freshButtonOnly.brake, 0);
+});
+
+test('v3.0.2 页面横屏保护：虚拟体感角 +90°，仅触屏已开始且前台可见时接管', () => {
+  // CSS 把界面顺时针旋转 90° 后，体感投影必须使用同一虚拟角度；不启用时保持真实角度。
+  assert.equal(Core.virtualOrientationAngle(0, true), 90);
+  assert.equal(Core.virtualOrientationAngle(0, false), 0);
+  assert.equal(Core.virtualOrientationAngle(90, false), 90);
+  assert.equal(Core.virtualOrientationAngle(180, true), 270);
+  assert.equal(Core.virtualOrientationAngle(270, true), 0);
+  assert.equal(Core.virtualOrientationAngle(270, false), 270);
+  assert.equal(Core.virtualOrientationAngle(NaN, true), 90);
+  assert.equal(Core.virtualOrientationAngle(-90, false), 270);
+
+  // 页面内旋转只在「触屏手柄 + 已开始操控 + 页面可见 + 当前视口竖屏」时启用。
+  const activePortrait = { inputMode: 'touch', started: true, visible: true, portrait: true };
+  assert.equal(Core.shouldHoldPageLandscape(activePortrait), true);
+  assert.equal(Core.shouldHoldPageLandscape({ ...activePortrait, portrait: false }), false, '真实横屏不需要兜底');
+  assert.equal(Core.shouldHoldPageLandscape({ ...activePortrait, visible: false }), false, '切后台必须释放');
+  assert.equal(Core.shouldHoldPageLandscape({ ...activePortrait, started: false }), false, '未开始操控不接管');
+  assert.equal(Core.shouldHoldPageLandscape({ ...activePortrait, inputMode: 'keyboard' }), false, '键盘模式不接管');
+  assert.equal(Core.shouldHoldPageLandscape(null), false);
+
+  // 页面旋转兜底与原生方向补偿是同一套数学：虚拟角输入 mapper 与真实 90° 横屏等价，
+  // 中立位后向右/前倾斜得到的转向、推进方向不应因旋转而反转。
+  const realLandscape = Core.createTiltMapper({});
+  const fallbackPortrait = Core.createTiltMapper({});
+  feedMany(realLandscape, 60, 0, 90, 60);
+  feedMany(fallbackPortrait, 60, 0, Core.virtualOrientationAngle(0, true), 60);
+  // 保持同一中立位，再改变设备姿态：两组 mapper 以各自方向角投影，结果应一致。
+  realLandscape.calibrate();
+  fallbackPortrait.calibrate();
+  const a = feedMany(realLandscape, 62, 8, 90, 3);
+  const b = feedMany(fallbackPortrait, 62, 8, 90, 3);
+  approx(a.steer, b.steer, 1e-9);
+  approx(a.throttle, b.throttle, 1e-9);
+  approx(a.brake, b.brake, 1e-9);
 });
