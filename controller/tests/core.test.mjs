@@ -464,7 +464,7 @@ test('createLatencyEstimator：EMA、极值与质量分级', () => {
 });
 
 test('常量与协议版本', () => {
-  assert.equal(Core.VERSION, '3.0.2');
+  assert.equal(Core.VERSION, '3.0.3');
   assert.equal(Core.PROTOCOL_VERSION, 3);
   assert.equal(Core.TIMING.inputHz, 30);
   assert.equal(Core.TIMING.heartbeatMs, 5000);
@@ -522,4 +522,11 @@ test('v3.0.2 页面横屏保护：虚拟体感角 +90°，仅触屏已开始且�
   approx(a.steer, b.steer, 1e-9);
   approx(a.throttle, b.throttle, 1e-9);
   approx(a.brake, b.brake, 1e-9);
+});
+
+test('v3.0.3 手机手柄道具键：use-item 事件符合 v3 协议并可被网关白名单转发', () => {
+  assert.deepEqual(Core.buildUseItemEvent(), { type: 'event', event: 'use-item' });
+  const pause = Core.buildPauseToggleEvent();
+  assert.deepEqual(pause, { type: 'event', event: 'toggle-pause' });
+  assert.equal(Core.buildEventMessage('use-item'), null, '通用构造器仍只允许旧事件，道具走专用构造函数');
 });

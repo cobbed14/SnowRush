@@ -151,7 +151,7 @@ test('v7.1 电脑竞速页面接线：PC 画面 + 本机手柄绑定弹层 + 手
   const moduleOrder = ['clock.js', 'engine-host.js', 'engine-host.js', 'rivals'];
   assert.match(app, /import \{ ServerClock, formatRaceTime \} from '\.\/clock\.js'/);
   assert.match(app, /goAt: this\.race\.startAt, clockOffsetMs: this\.clock\.offsetMs, gridSlot: this\._selfPlayer\(\)\?\.slot \|\| 0/);
-  assert.match(app, /this\.engine\.rivals\(list\)/);
+  assert.match(app, /this\.engine\.rivals\(list, \{ rank: me\?\.rank \|\| 1, total: all\.length \|\| 1 \}\)/);
   assert.match(app, /type: 'finish'/);
   assert.match(app, /type: 'state'/);
   assert.match(app, /type: 'rematch'/);

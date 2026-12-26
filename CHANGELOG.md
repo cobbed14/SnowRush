@@ -2,6 +2,23 @@
 
 All notable changes to HexRush are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses Conventional Commits.
 
+## [10.0.0] - 2026-12-26
+
+### Added
+- **Track item system shared by single-player and online Arena** (`client/public/hexgl/hexrush-items.js`): 10 rows × 3 lanes = 30 floating item boxes per lap, continuous segment pickup collision at 600–700 km/h, 3.2 s box respawn, rank-weighted random roulette, single-slot inventory and HUD item card + toast notifications.
+- **Four original items**: Nitro (`+100 km/h` for ~3 s via existing over-boost), homing Missile (nearest racer ahead is slowed; AI pace ghosts lose 2.4 s of progress), electromagnetic Mine (dropped behind; AI ghosts lose 1.9 s when crossing it; server-managed in Arena with 45 s TTL / max 24), and Energy Shield (6 s bubble: blocks one missile/mine hit and wall shield damage, restores 12% shield).
+- **Procedural item models** `tools/build-items.py` using the same pure-Python hard-surface + baked-vertex-colour → r53 JSON method as `build-ship03.py`: item-box (468 tris), nitro (564), missile (436), mine (668), shield (360); registered in both Cityscape quality manifests.
+- **Online item arbitration** in `ArenaService`: `useItem` websocket action, nearest-ahead missile target by continuous progress, server-side mine placement and segment collision detection, `item_event` broadcasts (`missile-hit`, `missile-miss`, `trap-placed`, `mine-hit`), 650 ms cooldown, client actors marked actorSelf/targetSelf.
+- **Phone controller v3.0.3** 「道具」 top-bar button + keyboard F in controller page emits whitelisted `use-item` event; desktop pairing hub, legacy gateway, arena controller relay and ArenaService all accept it. Desktop package version **0.3.0**; product version **v10.0.0**.
+
+### Changed
+- **AI pace ghosts weakened** in `race-bridge.js`: fixed 54/62/70 s laps removed. VEGA/LYRA/ORION now use active-track `lapEstimateSec` × 1.06 / 1.16 / 1.28 (e.g. Aurora 101.0 / 110.5 / 122.0 s). AO/HUD rivals speed and rankings follow the slower pace. Both offline standalone and online-leaderboard single-player use the same engine; Arena rooms remain human-only (no bots).
+- `ShipControls` gained `itemSlowFrames/itemSlowFactor/itemShieldFrames` timers, applied in the physics frame; `race-bridge.js` syncs item HUD/debug telemetry, handles `use-item` and `item-event`, and lets AI ghosts accumulate `lostSeconds`; `hexrush-arena.js` builds/updates items; Arena `engine-host.js`/`app.js` relay item actions/events and HUD; single-player `InputManager`/`main.js`/`ui.js` add F key, item card and click-to-use.
+- Controller docs updated for v3.0.3; new [docs/v10-items-ai.md](docs/v10-items-ai.md) documents parameters, AI tuning, model pipeline and online protocol.
+
+### Tests
+- New `client/tests/v10-items.test.mjs` (pure roulette/pickup geometry/procedural asset validation/runtime wiring), `ArenaServiceTest.v10ItemActionsMissileTargetsNearestAheadAndMineHitsTrailingRacer`, desktop pair-hub `use-item` forwarding and controller `buildUseItemEvent`. Suites: client 83, desktop 31, controller 59, backend 60.
+
 ## [9.1.0] - 2026-12-25
 
 ### Changed

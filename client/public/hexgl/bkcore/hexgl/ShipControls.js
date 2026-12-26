@@ -82,6 +82,10 @@ bkcore.hexgl.ShipControls = function(ctx)
 	this.speed = 0.0;
 	this.speedRatio = 0.0;
 	this.boost = 0.0;
+	// HexRush v10: 道具造成的临时减速 / 能量护盾帧数（60fps 归一化帧，dt≈1/60s）。
+	this.itemSlowFrames = 0;
+	this.itemSlowFactor = 1.0;
+	this.itemShieldFrames = 0;
 	this.shield = 1.0;
 	this.angular = 0.0;
 	this.externalInput = null;
@@ -351,6 +355,9 @@ bkcore.hexgl.ShipControls.prototype.reset = function(position, rotation)
 	this.boost = 0.0;
 	this.boostHold = 0.0;
 	this.boostSource = null;
+	this.itemSlowFrames = 0;
+	this.itemSlowFactor = 1.0;
+	this.itemShieldFrames = 0;
 	this.shield = this.maxShield;
 	this.destroyed = false;
 	this.falling = false;
@@ -443,6 +450,12 @@ bkcore.hexgl.ShipControls.prototype.update = function(dt)
 	// opposite bank. Ground handling below remains the untouched v3/v4 path.
 	if(this.jumpSystem && this.updateJumpSystem(dt))
 		return;
+
+	// v10 items: timers tick once per physics frame.
+	if(this.itemSlowFrames > 0)
+		this.itemSlowFrames = Math.max(0, this.itemSlowFrames - dt);
+	if(this.itemShieldFrames > 0)
+		this.itemShieldFrames = Math.max(0, this.itemShieldFrames - dt);
 
 	this.rotation.y = 0;
 	this.movement.set(0,0,0);
@@ -623,7 +636,8 @@ bkcore.hexgl.ShipControls.prototype.update = function(dt)
 
 	this.speed = Math.max(0.0, Math.min(this.speed, this.maxSpeed, this.hardSpeedCap));
 	this.speedRatio = this.speed / this.maxSpeed;
-	this.movement.z += this.speed * dt;
+	var itemSlowMul = this.itemSlowFrames > 0 ? Math.max(0.1, Math.min(1.0, this.itemSlowFactor)) : 1.0;
+	this.movement.z += this.speed * itemSlowMul * dt;
 
 	if(this.repulsionForce.isZero())
 	{
@@ -1055,9 +1069,16 @@ bkcore.hexgl.ShipControls.prototype.collisionCheck = function(dt)
 	{
 		bkcore.Audio.play('crash');
 
-		// Shield
-		var sr = (this.getRealSpeed() / this.maxSpeed);
-		this.shield -= sr * sr * 0.8 * this.shieldDamage;
+		// Shield (v10 energy shield absorbs wall damage while active)
+		if(this.itemShieldFrames > 0)
+		{
+			// 道具护盾持续期间抵挡撞墙造成的护盾损耗，视觉由 hexrush-items 气泡表现。
+		}
+		else
+		{
+			var sr = (this.getRealSpeed() / this.maxSpeed);
+			this.shield -= sr * sr * 0.8 * this.shieldDamage;
+		}
 
 		// Repulsion
 		this.repulsionVLeft.set(1,0,0);

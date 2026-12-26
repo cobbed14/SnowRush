@@ -21,7 +21,7 @@ test('Electron 主进程：16:9 窗口、隔离预加载、本地服务、双模
   assert.match(main, /autoHideMenuBar:\s*false/);
   assert.match(main, /mainWindow\.setMenuBarVisibility\(true\)/);
   assert.match(main, /const DEFAULT_QUALITY = 2;/);
-  assert.match(main, /const APP_VERSION = '0\.2\.0';/);
+  assert.match(main, /const APP_VERSION = '0\.3\.0';/);
   assert.match(main, /const \{ startPairing, DEFAULT_PAIR_HTTPS_PORT, DEFAULT_PAIR_SETUP_PORT \} = require\('\.\/pairing\.cjs'\)/);
   assert.match(main, /startPairing\(\{[\s\S]*?dataDir:\s*path\.join\(app\.getPath\('userData'\), 'pairing'\)/);
   assert.match(main, /attachPlayerGateway\(server\)[\s\S]*?issuePair\(user\)/);
@@ -128,7 +128,7 @@ test('客户端适配：v9.1 离线与在线统一按星星商店解锁飞艇，
 test('desktop 包清单：入口、脚本、ws 依赖与离线元数据', () => {
   const pkg = JSON.parse(read(path.join(desktopDir, 'package.json')));
   assert.equal(pkg.main, 'main.cjs');
-  assert.equal(pkg.version, '0.2.0');
+  assert.equal(pkg.version, '0.3.0');
   assert.ok(pkg.scripts && pkg.scripts.test && pkg.scripts.start && pkg.scripts.package);
   assert.ok(pkg.devDependencies.electron && pkg.devDependencies['@electron/packager']);
   assert.ok(pkg.dependencies.ws && pkg.dependencies['node-forge'], '桌面内嵌 WSS 网关、在线中继与本地证书生成依赖');

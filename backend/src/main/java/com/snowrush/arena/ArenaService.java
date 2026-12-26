@@ -54,6 +54,12 @@ public class ArenaService {
     static final long CONTROLLER_CODE_TTL_MS = 10 * 60 * 1000L;
     private static final int CONTROLLER_CODE_BASE = 1000;
     private static final int CONTROLLER_CODE_SPAN = 4000;
+    /** v10 联机道具：只有需要服务端裁决的导弹/地雷上报；氮气/护盾是本地即时效果。 */
+    private static final Set<String> ARENA_ITEM_IDS = Set.of("missile", "mine");
+    private static final int MAX_TRAPS = 24;
+    private static final long TRAP_TTL_MS = 45_000L;
+    private static final long ITEM_COOLDOWN_MS = 650L;
+    private static final double TRAP_HIT_RADIUS = 18.0;
 
     private final ObjectMapper json;
     private final long countdownMs;
@@ -109,6 +115,9 @@ public class ArenaService {
         double x, y, z, yaw, roll;
         int speedKph, shield = 100, lap = 1, checkpoint;
         boolean drifting;
+        /** 客户端上报的连续路线进度（圈数+圈内小数），辅助联机导弹选择前方最近目标。 */
+        double progress;
+        long nextItemAt;
         String controllerCode;
         boolean controllerConnected;
         Long totalMs, bestLapMs, topSpeedKph, collisions;
@@ -129,6 +138,7 @@ public class ArenaService {
             seq = -1;
             x = y = z = yaw = roll = 0;
             speedKph = 0; shield = 100; lap = 1; checkpoint = 0; drifting = false;
+            progress = 0; nextItemAt = 0;
             totalMs = null; bestLapMs = null; topSpeedKph = null; collisions = null;
             finishReason = null; finishAt = 0; lapTimesMs = List.of();
         }
@@ -137,6 +147,7 @@ public class ArenaService {
             status = "waiting";
             seq = -1; x = y = z = yaw = roll = 0;
             speedKph = 0; shield = 100; lap = 1; checkpoint = 0; drifting = false;
+            progress = 0; nextItemAt = 0;
             totalMs = null; bestLapMs = null; topSpeedKph = null; collisions = null;
             finishReason = null; finishAt = 0; lapTimesMs = List.of();
             ready = false;
@@ -157,6 +168,7 @@ public class ArenaService {
         String raceId;
         long lastSnapshotAt;
         long finishedAt;
+        final List<Trap> traps = new ArrayList<>();
         final LinkedHashMap<String, Player> players = new LinkedHashMap<>();
         List<Map<String, Object>> results = List.of();
 
@@ -166,6 +178,20 @@ public class ArenaService {
             this.difficulty = difficulty;
             this.trackId = trackId;
             this.createdAt = this.updatedAt = createdAt;
+        }
+    }
+
+    /** 联机道具地雷（服务端保存位置，其他选手的线段轨迹与之相交即触发）。 */
+    static final class Trap {
+        final String id, ownerId, ownerName;
+        final double x, y, z;
+        final long createdAt;
+
+        Trap(String id, String ownerId, String ownerName, double x, double y, double z, long createdAt) {
+            this.id = id;
+            this.ownerId = ownerId;
+            this.ownerName = ownerName;
+            this.x = x; this.y = y; this.z = z; this.createdAt = createdAt;
         }
     }
 
@@ -422,7 +448,7 @@ public class ArenaService {
         ControllerLink link = controllerChannels.get(channel);
         if (link == null) return false;
         String event = node.path("event").asText("");
-        if (!Set.of("toggle-pause", "restart", "pause").contains(event)) return true;
+        if (!Set.of("toggle-pause", "restart", "pause", "use-item").contains(event)) return true;
         Room room = rooms.get(link.roomCode);
         if (room == null) return true;
         synchronized (room) {
@@ -644,6 +670,7 @@ public class ArenaService {
             room.lastSnapshotAt = 0;
             room.finishedAt = 0;
             room.results = List.of();
+            room.traps.clear();
             for (Player p : room.players.values()) {
                 p.resetRaceState();
             }
@@ -677,6 +704,7 @@ public class ArenaService {
             room.finishedAt = 0;
             room.lastSnapshotAt = 0;
             room.results = List.of();
+            room.traps.clear();
             for (Player pl : room.players.values()) pl.resetLobbyState();
             room.updatedAt = now;
             broadcastRoom(room, now);
@@ -743,6 +771,7 @@ public class ArenaService {
             long seq = longField(node, "seq", -1L);
             if (seq <= p.seq) return;
             p.seq = seq;
+            double prevX = p.x, prevZ = p.z;
             p.x = clamp(doubleField(node, "x", p.x), -5000, 5000);
             p.y = clamp(doubleField(node, "y", p.y), 0, 3000);
             p.z = clamp(doubleField(node, "z", p.z), -5000, 5000);
@@ -757,6 +786,7 @@ public class ArenaService {
                 p.drifting = false;
                 p.lap = 1;
                 p.checkpoint = 0;
+                p.progress = 0;
                 p.updatedAt = now;
                 room.updatedAt = now;
                 if (now - room.lastSnapshotAt >= SNAPSHOT_INTERVAL_MS) broadcastSnapshot(room, now, false);
@@ -767,12 +797,120 @@ public class ArenaService {
             p.drifting = node.path("drifting").asBoolean(false);
             p.lap = Math.max(1, Math.min(room.laps, intField(node, "lap", 1)));
             p.checkpoint = Math.max(0, Math.min(CHECKPOINT_COUNT, intField(node, "checkpoint", 0)));
+            p.progress = clamp(doubleField(node, "progress", p.progress), 0, room.laps + 0.999);
             p.updatedAt = now;
             room.updatedAt = now;
+            checkTraps(room, p, prevX, prevZ, now);
             if (now - room.lastSnapshotAt >= SNAPSHOT_INTERVAL_MS) {
                 broadcastSnapshot(room, now, false);
             }
         }
+    }
+
+    /** v10 联机道具：导弹/地雷由服务端裁决；氮气/护盾完全在本地客户端即时生效。 */
+    public void useItem(String rawCode, String playerId, JsonNode node) {
+        Room room = rooms.get(safeUpper(rawCode));
+        if (room == null) return;
+        long now = clock.getAsLong();
+        synchronized (room) {
+            Player actor = room.players.get(playerId);
+            if (actor == null || room.phase != Phase.RACING || !"racing".equals(actor.status)) return;
+            String item = node == null ? "" : node.path("item").asText("").trim().toLowerCase(Locale.ROOT);
+            if (!ARENA_ITEM_IDS.contains(item)) return;
+            if (now < actor.nextItemAt) return;
+            actor.nextItemAt = now + ITEM_COOLDOWN_MS;
+            room.updatedAt = now;
+            if ("missile".equals(item)) {
+                Player target = nearestAhead(room, actor);
+                Map<String, Object> event = new LinkedHashMap<>();
+                event.put("type", "item_event");
+                event.put("item", "missile");
+                event.put("actorId", actor.id);
+                event.put("actorName", actor.name);
+                if (target == null) {
+                    event.put("kind", "missile-miss");
+                } else {
+                    event.put("kind", "missile-hit");
+                    event.put("targetId", target.id);
+                    event.put("targetName", target.name);
+                    log.info("房间 {}：{} 的追踪导弹命中 {}", room.code, actor.name, target.name);
+                }
+                broadcast(room, event);
+                return;
+            }
+            // mine：服务端写入赛场陷阱并广播给所有客户端渲染/判定。
+            if (room.traps.size() >= MAX_TRAPS) room.traps.remove(0);
+            double x = clamp(doubleField(node, "x", actor.x), -5000, 5000);
+            double y = clamp(doubleField(node, "y", actor.y), 0, 3000);
+            double z = clamp(doubleField(node, "z", actor.z), -5000, 5000);
+            Trap trap = new Trap(randomId(8), actor.id, actor.name, x, y, z, now);
+            room.traps.add(trap);
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("type", "item_event");
+            event.put("item", "mine");
+            event.put("kind", "trap-placed");
+            event.put("trapId", trap.id);
+            event.put("actorId", actor.id);
+            event.put("actorName", actor.name);
+            event.put("x", round2(x));
+            event.put("y", round2(y));
+            event.put("z", round2(z));
+            broadcast(room, event);
+        }
+    }
+
+    /** 找出连续路线进度上位于施放者前方最近的仍在比赛选手；领跑者无目标时导弹落空。 */
+    private Player nearestAhead(Room room, Player actor) {
+        Player best = null;
+        double bestGap = Double.MAX_VALUE;
+        for (Player other : room.players.values()) {
+            if (other == actor || !other.connected || !"racing".equals(other.status)) continue;
+            double gap = other.progress - actor.progress;
+            if (gap > 0.00001 && gap < bestGap) {
+                bestGap = gap;
+                best = other;
+            }
+        }
+        if (best != null) return best;
+        // 极少数旧客户端未上报连续 progress 时回退到圈/检查点排序的上一名。
+        List<Player> sorted = sortedPlayers(room);
+        int idx = sorted.indexOf(actor);
+        for (int i = idx - 1; i >= 0; i--) {
+            if ("racing".equals(sorted.get(i).status)) return sorted.get(i);
+        }
+        return null;
+    }
+
+    private void checkTraps(Room room, Player runner, double prevX, double prevZ, long now) {
+        if (room.traps.isEmpty()) return;
+        room.traps.removeIf(t -> now - t.createdAt > TRAP_TTL_MS);
+        java.util.Iterator<Trap> it = room.traps.iterator();
+        while (it.hasNext()) {
+            Trap trap = it.next();
+            if (trap.ownerId.equals(runner.id)) continue;
+            if (distancePointToSegment(trap.x, trap.z, prevX, prevZ, runner.x, runner.z) > TRAP_HIT_RADIUS) continue;
+            it.remove();
+            Map<String, Object> event = new LinkedHashMap<>();
+            event.put("type", "item_event");
+            event.put("item", "mine");
+            event.put("kind", "mine-hit");
+            event.put("trapId", trap.id);
+            event.put("actorId", trap.ownerId);
+            event.put("actorName", trap.ownerName);
+            event.put("targetId", runner.id);
+            event.put("targetName", runner.name);
+            broadcast(room, event);
+            log.info("房间 {}：{} 触发了 {} 的电磁地雷", room.code, runner.name, trap.ownerName);
+        }
+    }
+
+    private static double distancePointToSegment(double px, double pz, double ax, double az, double bx, double bz) {
+        double dx = bx - ax, dz = bz - az;
+        double len2 = dx * dx + dz * dz;
+        double t = len2 > 1e-9 ? ((px - ax) * dx + (pz - az) * dz) / len2 : 0;
+        t = Math.max(0, Math.min(1, t));
+        double qx = ax + dx * t, qz = az + dz * t;
+        return Math.hypot(px - qx, pz - qz);
     }
 
     /** 手机报告冲线；服务端用自己计算的 elapsed 为上报总时长封顶，再决定名次。 */

@@ -203,6 +203,8 @@ button { -webkit-user-select: none; user-select: none; }
 .tbtn.on { background: rgba(61, 220, 151, 0.2); border-color: rgba(61, 220, 151, 0.6); color: var(--good); }
 .tbtn.danger { border-color: rgba(255, 122, 69, 0.5); color: #ffbe9c; }
 .tbtn.danger:active { background: rgba(255, 122, 69, 0.3); }
+.tbtn.item { border-color: rgba(255, 209, 92, 0.75); color: #ffe6a6; background: rgba(70, 48, 8, 0.72); box-shadow: 0 0 14px rgba(255, 209, 92, 0.18); }
+.tbtn.item:active, .tbtn.item.is-used { background: rgba(255, 190, 64, 0.38); border-color: #ffe6a6; color: #fff7dc; transform: scale(0.94); }
 
 /* ------------------------------ 横幅 / 提示 ------------------------------ */
 

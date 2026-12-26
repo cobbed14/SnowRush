@@ -64,6 +64,7 @@
     wakeText: $('wakeText'),
     btnTilt: $('btnTilt'),
     btnCalibrate: $('btnCalibrate'),
+    btnItem: $('btnItem'),
     btnPause: $('btnPause'),
     btnRestart: $('btnRestart'),
     banner: $('banner'),
@@ -165,7 +166,8 @@
     hapticCount: 0,
     lastHapticPattern: null,
     lastHapticAt: 0,
-    hapticFlashUntil: 0
+    hapticFlashUntil: 0,
+    lastItemEventAt: 0
   };
 
   /* ==================================================================== *
@@ -1040,6 +1042,25 @@
     return true;
   }
 
+  /** v10：通知电脑端释放当前持有的道具；未持有时由赛车端安全忽略。 */
+  function useItem() {
+    if (!isPaired()) {
+      toast('尚未连接电脑端，无法使用道具', { kind: 'warn' });
+      return false;
+    }
+    const sent = state.conn.send(Core.buildUseItemEvent());
+    if (sent) {
+      state.lastItemEventAt = performance.now();
+      if (el.btnItem) {
+        el.btnItem.classList.add('is-used');
+        setTimeout(function () { if (el.btnItem) el.btnItem.classList.remove('is-used'); }, 180);
+      }
+    } else {
+      toast('道具指令发送失败，请确认连接', { kind: 'warn' });
+    }
+    return sent;
+  }
+
   function doRestart() {
     hideOverlay('confirm');
     const conn = state.conn;
@@ -1248,6 +1269,7 @@
         case 'KeyP': analog = false; if (!e.repeat) togglePause(); break;
         case 'KeyC': analog = false; if (!e.repeat) calibrateNow(true); break;
         case 'KeyR': analog = false; if (!e.repeat) askRestart(); break;
+        case 'KeyF': analog = false; if (!e.repeat) useItem(); break;
         case 'Escape': analog = false; hideOverlay('confirm'); break;
         default: handled = false;
       }
@@ -1291,6 +1313,11 @@
     if (e.code === 'KeyR') {
       e.preventDefault();
       if (!e.repeat) askRestart();
+      return;
+    }
+    if (e.code === 'KeyF') {
+      e.preventDefault();
+      if (!e.repeat) useItem();
       return;
     }
     const action = KEY_ACTIONS[e.code];
@@ -1396,6 +1423,7 @@
 
     el.btnTilt.addEventListener('click', onTiltButton);
     el.btnCalibrate.addEventListener('click', function () { calibrateNow(true); });
+    if (el.btnItem) el.btnItem.addEventListener('click', function () { useItem(); });
     el.btnPause.addEventListener('click', function () { togglePause(); });
     el.btnRestart.addEventListener('click', function () { askRestart(); });
 

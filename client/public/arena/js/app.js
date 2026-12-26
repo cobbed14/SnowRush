@@ -57,6 +57,7 @@ class ArenaApp {
     this.phone = this._blankPhone();
     this._impactSequence = 0;
     this._lastCollisionCount = 0;
+    this._lastItemNoticeSeq = 0;
     this._raceLoopBound = (ts) => this._raceLoop(ts);
     this._heroLoopBound = (ts) => this._heroLoop(ts);
   }
@@ -190,6 +191,7 @@ class ArenaApp {
     el.btnResultHome.addEventListener('click', () => this._leaveToHome());
     el.btnRematch.addEventListener('click', () => this._requestRematch());
     el.btnAuto.addEventListener('click', () => this._toggleAutoThrottle());
+    if (el.hudItem) el.hudItem.addEventListener('click', () => this._useItem());
     el.btnPairPhone.addEventListener('click', () => this._onPairPhone());
     el.btnPhonePairRefresh.addEventListener('click', () => this._onPairPhone());
     el.btnPhonePairClose.addEventListener('click', () => { this.el.phonePairLayer.hidden = true; });
@@ -198,6 +200,10 @@ class ArenaApp {
     el.confirmOk.addEventListener('click', () => this._closeConfirm(true));
     el.confirmLayer.addEventListener('click', (e) => { if (e.target === el.confirmLayer) this._closeConfirm(false); });
     window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyF' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (this.screen === 'race' && this.race.active) { e.preventDefault(); this._useItem(); }
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (!el.phonePairLayer.hidden) { el.phonePairLayer.hidden = true; return; }
       if (!el.confirmLayer.hidden) this._closeConfirm(false);
@@ -688,6 +694,7 @@ class ArenaApp {
 
   _onControllerEvent(msg) {
     if (!msg) return;
+    if (msg.event === 'use-item') { this._useItem(); return; }
     if (msg.event === 'restart' || msg.event === 'toggle-pause' || msg.event === 'pause') {
       this._toast('手机按键已送达；联机赛程由房主统一控制，继续用倾斜、推进、刹车和漂移驾驶', 'info', 2800);
     }
@@ -740,6 +747,7 @@ class ArenaApp {
         onTelemetry: (t) => this._onEngineTelemetry(t),
         onFinish: (r) => this._onEngineFinish(r),
         onSector: (evt) => this._onSector(evt),
+        onItemAction: (action) => this._onItemAction(action),
         onLoading: (percent) => this._onEngineLoading(percent),
         onError: (message) => this._onEngineError(message),
       });
@@ -821,6 +829,7 @@ class ArenaApp {
         break;
       case 'snapshot': this._onSnapshot(msg); break;
       case 'race_finished': this._onRaceFinished(msg); break;
+      case 'item_event': this._onItemEvent(msg); break;
       case 'controller_status': this._onControllerStatus(msg); break;
       case 'controller_input':
         if (this.session && msg) this.controls.setAnalog(msg);
@@ -1133,6 +1142,7 @@ class ArenaApp {
   _startLocalRace() {
     if (!this.engineReady || !this.engine || !this.race.active || this.race.started) return;
     this.race.started = true;
+    this._lastItemNoticeSeq = 0;
     this.controls.clear();
     this.engine.start({
       laps: this.race.laps, difficulty: this.race.difficulty, sync: true,
@@ -1212,6 +1222,31 @@ class ArenaApp {
     }
   }
 
+  _useItem() {
+    if (!this.engine || !this.engineReady || !this.race.active || this.race.localFinished || this.race.localDnf) return;
+    this.engine.useItem();
+  }
+
+  /** 引擎侧释放导弹/地雷后上报服务端；服务端负责选目标与命中广播。 */
+  _onItemAction(action) {
+    if (!action || !this.race.active || !this.ws.isOpen) return;
+    if (action.item === 'missile') {
+      this.ws.send({ type: 'item', item: 'missile' });
+    } else if (action.item === 'mine') {
+      this.ws.send({ type: 'item', item: 'mine', x: round(action.x, 2), y: round(action.y, 2), z: round(action.z, 2) });
+    }
+  }
+
+  _onItemEvent(msg) {
+    if (!msg || !this.engine || !this.engineReady || !this.race.active) return;
+    const selfId = this.session?.self?.id;
+    this.engine.itemEvent({
+      ...msg,
+      actorSelf: msg.actorId === selfId,
+      targetSelf: msg.targetId === selfId,
+    });
+  }
+
   _sendRaceState(t) {
     const race = this.race;
     if (!race.active || !race.started || race.localFinished || race.localDnf) return;
@@ -1227,6 +1262,7 @@ class ArenaApp {
       lap: clamp(Math.round(Number(t.lap) || 1), 1, race.laps),
       checkpoint: clamp(Math.round(Number(t.checkpoint) || 0), 0, this.track?.checkpoints?.length || 3),
       drifting: !!t.drifting,
+      progress: Number.isFinite(Number(t?.item?.progress)) ? round(Number(t.item.progress), 4) : undefined,
     };
     if (this.ws.send(payload)) race.lastStateAt = Date.now();
   }
@@ -1251,6 +1287,23 @@ class ArenaApp {
       pip.classList.toggle('is-done', i < passed);
       pip.classList.toggle('is-next', i === passed);
     });
+    this._updateItemHud(t?.item);
+  }
+
+  _updateItemHud(item) {
+    const slot = this.el.hudItem;
+    if (!slot) return;
+    const held = !!(item && item.held);
+    slot.dataset.item = held ? item.held : '';
+    slot.classList.toggle('is-ready', held);
+    slot.style.setProperty('--item-color', (item && item.color) || '#8fa9c2');
+    if (this.el.itemName) this.el.itemName.textContent = held ? item.short : '道具';
+    if (this.el.itemDesc) this.el.itemDesc.textContent = held ? item.desc : (item && item.shieldMs > 0 ? `护盾 ${Math.ceil(item.shieldMs / 1000)}s` : '撞道具箱获取');
+    slot.title = held ? `按 F 或点击释放：${item.name}` : '赛道上的发光道具箱可拾取随机道具';
+    if (item && item.noticeSeq && item.noticeSeq !== this._lastItemNoticeSeq) {
+      this._lastItemNoticeSeq = item.noticeSeq;
+      if (item.notice) this._toast(item.notice, 'info', 2300);
+    }
   }
 
   _mapPlayers() {
@@ -1269,10 +1322,12 @@ class ArenaApp {
   _syncRivals() {
     if (!this.engine || !this.engineReady || !this.session) return;
     const selfId = this.session.self.id;
-    const list = (this.livePlayers.length ? this.livePlayers : (this.room?.players || []))
+    const all = this.livePlayers.length ? this.livePlayers : (this.room?.players || []);
+    const me = all.find((p) => p.id === selfId);
+    const list = all
       .filter((p) => p.id !== selfId && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.z)))
-      .map((p) => ({ id: p.id, name: p.name, color: p.color, shipId: normalizeShipId(p.shipId), x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, status: p.status, connected: p.connected }));
-    this.engine.rivals(list);
+      .map((p) => ({ id: p.id, name: p.name, color: p.color, shipId: normalizeShipId(p.shipId), x: p.x, y: p.y, z: p.z, yaw: p.yaw || 0, status: p.status, connected: p.connected, rank: p.rank, progress: p.progress }));
+    this.engine.rivals(list, { rank: me?.rank || 1, total: all.length || 1 });
   }
 
   _renderLeaderboard() {

@@ -92,6 +92,8 @@ test('输入/事件/遥测转发：按协议钳制并丢弃多余字段，ping �
     assert.deepEqual(pc.sent.pop(), { type: 'event', event: 'toggle-pause' });
     hub.handleMessage(phone, JSON.stringify({ type: 'event', event: 'restart' }));
     assert.deepEqual(pc.sent.pop(), { type: 'event', event: 'restart' });
+    hub.handleMessage(phone, JSON.stringify({ type: 'event', event: 'use-item' }));
+    assert.deepEqual(pc.sent.pop(), { type: 'event', event: 'use-item' });
     hub.handleMessage(phone, JSON.stringify({ type: 'event', event: 'self-destruct' }));
     assert.match(phone.sent.pop().message, /不支持的手柄事件/);
     hub.handleMessage(phone, JSON.stringify({ type: 'race_state', speed: 9 }));

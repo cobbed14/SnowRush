@@ -700,7 +700,8 @@ export class UI {
           <div class="hud-map-canvas"><canvas id="hud-map-canvas" width="236" height="176"></canvas></div>
           <ul class="hud-map-legend" id="hud-map-legend"></ul>
         </aside>
-        <p class="hud-help"><b>W/↑</b> 推进　<b>S/↓</b> 刹车　<b>A/D</b> 转向　<b>Space</b> 漂移　<b>Q/E</b> 空气制动<br>手机：陀螺仪倾斜转向 · 按住「漂移」/ 推进 / 刹车</p>
+        <button class="hud-item" id="hud-item" type="button" aria-label="使用道具"><span class="hud-item-kicker">ITEM · F</span><b id="hud-item-name">道具</b><small id="hud-item-desc">撞发光道具箱拾取</small></button>
+        <p class="hud-help"><b>W/↑</b> 推进　<b>S/↓</b> 刹车　<b>A/D</b> 转向　<b>Space</b> 漂移　<b>Q/E</b> 空气制动　<b>F</b> 道具<br>手机：陀螺仪倾斜转向 · 按住「漂移」/ 推进 / 刹车 · 顶栏「道具」键释放</p>
       </div>`, { hud: true });
     this.hud = {
       link: this.screenRoot.querySelector('#hud-link'),
@@ -715,6 +716,10 @@ export class UI {
       map: null,
       legend: this.screenRoot.querySelector('#hud-map-legend'),
       mapCount: this.screenRoot.querySelector('#hud-map-count'),
+      item: this.screenRoot.querySelector('#hud-item'),
+      itemName: this.screenRoot.querySelector('#hud-item-name'),
+      itemDesc: this.screenRoot.querySelector('#hud-item-desc'),
+      lastItemNoticeSeq: 0,
       shipAccent: (ship && ship.accent) || '#5ce8ff',
       trackId: String(trackId || 'aurora'),
       _legendSig: '',
@@ -744,6 +749,7 @@ export class UI {
       });
     }
     this.hud.pause.onclick = () => { if (typeof this.onPause === 'function') this.onPause(); };
+    if (this.hud.item) this.hud.item.onclick = () => { if (typeof this.onUseItem === 'function') this.onUseItem(); };
   }
 
   /** v7.4 实时地图：本地赛艇 + 训练幽灵船的位置/朝向/排名，随遥测 20Hz 刷新。 */
@@ -817,6 +823,7 @@ export class UI {
       this.hud.driftState.textContent = charging ? (charge >= 0.98 ? 'MAX · 松开释放!' : `漂移中 ${Math.round(charge * 100)}%`) : 'SPACE · 按住漂移';
       this.hud.driftFill.style.width = `${Math.round(charge * 100)}%`;
       this._updateHudMap(telemetry, dnf);
+      this._updateItemHud(telemetry.item);
     }
     const el = this.hud.link;
     if (dnf) {
@@ -831,6 +838,24 @@ export class UI {
     } else {
       el.textContent = '键盘模式 · 手机未连接';
       el.className = 'hud-chip is-off';
+    }
+  }
+
+  /** v10 道具槽：显示当前持有道具与护盾/减速状态，并提示拾取/命中信息。 */
+  _updateItemHud(item) {
+    const hud = this.hud;
+    if (!hud || !hud.item) return;
+    const held = !!(item && item.held);
+    hud.item.classList.toggle('is-ready', held);
+    hud.item.dataset.item = held ? item.held : '';
+    hud.item.style.setProperty('--item-color', (item && item.color) || '#8fb8d8');
+    if (hud.itemName) hud.itemName.textContent = held ? item.short : '道具';
+    if (hud.itemDesc) {
+      hud.itemDesc.textContent = held ? item.desc : (item && item.shieldMs > 0 ? `护盾 ${Math.ceil(item.shieldMs / 1000)} 秒` : (item && item.slowMs > 0 ? '减速中…' : '撞发光道具箱拾取'));
+    }
+    if (item && item.noticeSeq && item.noticeSeq !== hud.lastItemNoticeSeq) {
+      hud.lastItemNoticeSeq = item.noticeSeq;
+      if (item.notice) this.toast(item.notice, 'ok', 2200);
     }
   }
 

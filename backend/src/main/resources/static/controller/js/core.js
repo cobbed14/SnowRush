@@ -10,7 +10,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const VERSION = '3.0.2';
+  const VERSION = '3.0.3';
   const PROTOCOL_VERSION = 3;
 
   /** 时间约定（毫秒）。与 docs/controller-protocol.md 保持一致。 */
@@ -403,6 +403,11 @@
     return { type: 'event', event: 'toggle-pause' };
   }
 
+  /** v10：释放当前道具（氮气/导弹/地雷/护盾），由电脑端引擎按持有道具处理。 */
+  function buildUseItemEvent() {
+    return { type: 'event', event: 'use-item' };
+  }
+
   /** 构造白名单手柄事件；未知事件返回 null，避免把任意字符串发到网关。 */
   function buildEventMessage(event) {
     if (event === 'restart' || event === 'toggle-pause') return { type: 'event', event: event };
@@ -629,6 +634,7 @@
     buildPingMessage: buildPingMessage,
     buildRestartEvent: buildRestartEvent,
     buildPauseToggleEvent: buildPauseToggleEvent,
+    buildUseItemEvent: buildUseItemEvent,
     buildEventMessage: buildEventMessage,
     utf8ByteLength: utf8ByteLength,
     parseServerMessage: parseServerMessage,

@@ -35,7 +35,7 @@ public class GatewayHandler extends SimpleChannelInboundHandler<WebSocketFrame> 
     private static final AttributeKey<String> ROLE = AttributeKey.valueOf("snowrush.role");
     private static final AttributeKey<String> ARENA_ROOM = AttributeKey.valueOf("snowrush.arena.room");
     private static final AttributeKey<String> ARENA_PLAYER = AttributeKey.valueOf("snowrush.arena.player");
-    private static final Set<String> CONTROLLER_EVENTS = Set.of("restart", "toggle-pause", "pause");
+    private static final Set<String> CONTROLLER_EVENTS = Set.of("restart", "toggle-pause", "pause", "use-item");
     private static final Set<String> RACE_PHASES = Set.of("countdown", "racing", "paused", "finished");
 
     private final ObjectMapper json;
@@ -242,6 +242,7 @@ public class GatewayHandler extends SimpleChannelInboundHandler<WebSocketFrame> 
                 case "rematch" -> arenaService.rematch(room, player);
                 case "leave" -> arenaService.leave(room, player);
                 case "telemetry" -> arenaService.ingestTelemetry(room, player, node);
+                case "item" -> arenaService.useItem(room, player, node);
                 default -> arenaService.sendError(client, "未知联机指令: " + type);
             }
         } catch (ApiException e) {

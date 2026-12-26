@@ -393,6 +393,89 @@ class ArenaServiceTest {
         assertThrows(ApiException.class, () -> arena.createRoom("Bad", 1, 0, "aurora;drop", "feisar"), "非法字符不得进入房间状态");
     }
 
+    @Test
+    void v10ItemActionsMissileTargetsNearestAheadAndMineHitsTrailingRacer() throws Exception {
+        var hostSession = arena.createRoom("ItemHost", 1, 0, "neon", "feisar");
+        String code = roomCode(hostSession);
+        String hostId = (String) self(hostSession).get("id"), hostToken = (String) self(hostSession).get("token");
+        var guestSession = arena.joinRoom(code, "ItemGuest");
+        String guestId = (String) self(guestSession).get("id"), guestToken = (String) self(guestSession).get("token");
+        var thirdSession = arena.joinRoom(code, "ItemThird");
+        String thirdId = (String) self(thirdSession).get("id"), thirdToken = (String) self(thirdSession).get("token");
+        FakeChannel hostCh = new FakeChannel(), guestCh = new FakeChannel(), thirdCh = new FakeChannel();
+        arena.attach(code, hostId, hostToken, hostCh);
+        arena.attach(code, guestId, guestToken, guestCh);
+        arena.attach(code, thirdId, thirdToken, thirdCh);
+        for (String id : new String[]{hostId, guestId, thirdId}) {
+            arena.setPrepared(code, id, true);
+            arena.setReady(code, id, true);
+        }
+        arena.startRace(code, hostId);
+        JsonNode started = hostCh.nextOfType("race_started", 1);
+        assertNotNull(started);
+        long startAt = started.path("startAt").asLong();
+        clock.set(startAt);
+        arena.tick(startAt);
+        clock.set(startAt + 800);
+        hostCh.clear(); guestCh.clear(); thirdCh.clear();
+        // 连续路线进度：host 0.10 < guest 0.20 < third 0.30（第三位最远，导弹应选最近的前车 guest）。
+        arena.ingestState(code, hostId, json.readTree("{\"seq\":1,\"x\":0,\"y\":30,\"z\":0,\"speedKph\":300,\"lap\":1,\"checkpoint\":0,\"progress\":0.10}"));
+        arena.ingestState(code, guestId, json.readTree("{\"seq\":1,\"x\":100,\"y\":30,\"z\":0,\"speedKph\":320,\"lap\":1,\"checkpoint\":0,\"progress\":0.20}"));
+        arena.ingestState(code, thirdId, json.readTree("{\"seq\":1,\"x\":0,\"y\":30,\"z\":0,\"speedKph\":330,\"lap\":1,\"checkpoint\":0,\"progress\":0.30}"));
+        hostCh.clear(); guestCh.clear(); thirdCh.clear();
+
+        arena.useItem(code, hostId, json.readTree("{\"item\":\"missile\"}"));
+        JsonNode hitHost = hostCh.nextOfType("item_event", 1);
+        assertNotNull(hitHost, "释放者需要收到导弹事件以播放命中反馈");
+        assertEquals("missile-hit", hitHost.path("kind").asText());
+        assertEquals("missile", hitHost.path("item").asText());
+        assertEquals(hostId, hitHost.path("actorId").asText());
+        assertEquals(guestId, hitHost.path("targetId").asText(), "应命中前方最近的 guest 而不是更远的 third");
+        JsonNode hitGuest = guestCh.nextOfType("item_event", 1);
+        assertNotNull(hitGuest, "被瞄准的 guest 必须收到命中事件");
+        assertEquals("missile-hit", hitGuest.path("kind").asText());
+        assertEquals(guestId, hitGuest.path("targetId").asText());
+        JsonNode hitThirdView = thirdCh.nextOfType("item_event", 1);
+        assertNotNull(hitThirdView, "其他选手也收到广播以便显示战况");
+        assertEquals(guestId, hitThirdView.path("targetId").asText());
+        // 冷却期内的重复上报被忽略。
+        hostCh.clear();
+        arena.useItem(code, hostId, json.readTree("{\"item\":\"missile\"}"));
+        assertNull(hostCh.nextOfType("item_event", 1), "冷却期间重复道具指令不得刷屏");
+
+        // 第二名 guest 在 (100,0) 布设地雷；第三名从 (0,0) 移动到 (200,0) 的线段经过雷区触发。
+        guestCh.clear(); thirdCh.clear(); hostCh.clear();
+        arena.useItem(code, guestId, json.readTree("{\"item\":\"mine\",\"x\":100,\"y\":30,\"z\":0}"));
+        JsonNode placed = thirdCh.nextOfType("item_event", 1);
+        assertNotNull(placed);
+        assertEquals("trap-placed", placed.path("kind").asText());
+        assertEquals("mine", placed.path("item").asText());
+        String trapId = placed.path("trapId").asText();
+        assertFalse(trapId.isBlank());
+        guestCh.clear(); thirdCh.clear(); hostCh.clear();
+        clock.set(startAt + 1000);
+        arena.ingestState(code, thirdId, json.readTree("{\"seq\":2,\"x\":200,\"y\":30,\"z\":0,\"speedKph\":330,\"lap\":1,\"checkpoint\":0,\"progress\":0.36}"));
+        JsonNode boom = thirdCh.nextOfType("item_event", 1);
+        assertNotNull(boom, "第三名穿越雷区应触发 mine-hit");
+        assertEquals("mine-hit", boom.path("kind").asText());
+        assertEquals(trapId, boom.path("trapId").asText());
+        assertEquals(guestId, boom.path("actorId").asText());
+        assertEquals(thirdId, boom.path("targetId").asText());
+        JsonNode boomAtOwner = guestCh.nextOfType("item_event", 1);
+        assertNotNull(boomAtOwner, "布雷者应收到命中播报");
+        assertEquals("mine-hit", boomAtOwner.path("kind").asText());
+        // 同一颗雷只触发一次，后续状态不再产生该 trapId 的命中。
+        thirdCh.clear();
+        arena.ingestState(code, thirdId, json.readTree("{\"seq\":3,\"x\":210,\"y\":30,\"z\":0,\"speedKph\":300,\"lap\":1,\"checkpoint\":0,\"progress\":0.38}"));
+        JsonNode again = thirdCh.nextOfType("item_event", 1);
+        assertNull(again, "已触发的地雷必须从房间移除");
+        // 非法道具类型与比赛外的释放均静默忽略（不抛异常、不广播）。
+        hostCh.clear();
+        arena.useItem(code, hostId, json.readTree("{\"item\":\"nitro\"}"));
+        arena.useItem(code, hostId, json.readTree("{\"item\":\"unknown\"}"));
+        assertNull(hostCh.nextOfType("item_event", 1));
+    }
+
     private static Map<?, ?> self(Map<String, Object> session) { return (Map<?, ?>) session.get("player"); }
     private static String roomCode(Map<String, Object> session) { return (String) ((Map<?, ?>) session.get("room")).get("code"); }
     private static JsonNode lastRoom(FakeChannel ch) throws InterruptedException { return ch.lastOfType("room_state"); }

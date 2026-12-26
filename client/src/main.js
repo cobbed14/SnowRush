@@ -47,6 +47,7 @@ class App {
     this._rafId = 0;
     this._pairStatusFn = null;
     this._lastCollisionCount = 0;
+    this._lastItemNoticeSeq = 0;
     this._lastRaceStateAt = 0;
     this._raceStateArmedAt = 0;
     let savedTrack = '';
@@ -55,6 +56,7 @@ class App {
 
     this.ui.onLogout = () => this._logout();
     this.ui.onPause = () => this._togglePause();
+    this.ui.onUseItem = () => this._useItem();
     window.addEventListener('message', (event) => this._onFrameMessage(event));
   }
 
@@ -376,6 +378,7 @@ class App {
     this._lastCollisionCount = 0;
     this._lastRaceStateAt = 0;
     this._raceStateArmedAt = performance.now() + 180;
+    this._lastItemNoticeSeq = 0;
     this.inRace = true;
     if (!this._inputAttached) {
       this.input.attach();
@@ -468,6 +471,7 @@ class App {
         return;
       }
       if (events.pauseToggle) this._togglePause();
+      if (events.itemUse && !this.paused && ['countdown', 'racing'].includes(this.raceState)) this._useItem();
       let state;
       if (this.paused || this.raceState !== 'countdown' && this.raceState !== 'racing') {
         state = ZERO_INPUT;
@@ -487,6 +491,12 @@ class App {
   _stopHostLoop() {
     if (this._rafId) cancelAnimationFrame(this._rafId);
     this._rafId = 0;
+  }
+
+  /** v10：请求引擎释放当前持有的道具（氮气 / 导弹 / 地雷 / 护盾）。 */
+  _useItem() {
+    if (!this.inRace || !this.frameReady || this.paused) return;
+    this._postFrame({ type: 'use-item' });
   }
 
   /** 把遥测按 10Hz 同步到手机；碰撞计数上升沿立即发一帧撞击脉冲。 */

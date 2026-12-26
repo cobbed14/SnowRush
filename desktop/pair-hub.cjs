@@ -11,7 +11,7 @@
 //   - 通道断开只解绑自己，配对码在有效期内允许自动重连。
 
 const TTL_MS = 10 * 60 * 1000;
-const CONTROLLER_EVENTS = new Set(['restart', 'toggle-pause', 'pause']);
+const CONTROLLER_EVENTS = new Set(['restart', 'toggle-pause', 'pause', 'use-item']);
 const RACE_PHASES = new Set(['countdown', 'racing', 'paused', 'finished']);
 
 class PairError extends Error {

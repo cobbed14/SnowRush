@@ -16,7 +16,7 @@ export class InputManager {
     this._mobile = { ...EMPTY_INPUT };
     this._mobileLastActiveAt = 0;
     this._down = new Set();
-    this.events = { pauseToggle: false, restart: false };
+    this.events = { pauseToggle: false, restart: false, itemUse: false };
     this.wsConnected = false;
     this.wsLast = null;
     this._onKeyDown = this._onKeyDown.bind(this);
@@ -39,12 +39,13 @@ export class InputManager {
 
   _onKeyDown(e) {
     if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-    const racingKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
+    const racingKeys = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyF', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'];
     if (racingKeys.includes(e.code)) e.preventDefault();
     if (e.repeat) return;
     this._down.add(e.code);
     if (e.code === 'Escape' || e.code === 'KeyP') this.events.pauseToggle = true;
     if (e.code === 'KeyR') this.events.restart = true;
+    if (e.code === 'KeyF') this.events.itemUse = true;
     this._syncKeyboard();
   }
 
@@ -112,10 +113,12 @@ export class InputManager {
     if (!msg || msg.type !== 'event') return;
     if (msg.event === 'toggle-pause' || msg.event === 'pause') this.events.pauseToggle = true;
     if (msg.event === 'restart') this.events.restart = true;
+    if (msg.event === 'use-item') this.events.itemUse = true;
   }
 
   endFrame() {
     this.events.pauseToggle = false;
     this.events.restart = false;
+    this.events.itemUse = false;
   }
 }

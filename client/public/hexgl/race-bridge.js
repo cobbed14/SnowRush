@@ -67,14 +67,16 @@
     } catch (e) { /* audio is optional; gameplay never depends on it */ }
   }
 
-  // v7.4: single-player holographic pace ghosts. Visual-only training rivals
-  // that follow the circuit centreline; they never collide with or affect the
-  // local ship, sectors or leaderboard timing. Enabled per race via config.
+  // v10: single-player holographic pace ghosts are deliberately gentler than
+  // the v7.4 defaults (54/62/70 s laps were faster than any human). Their lap
+  // time now scales from the active track's own speed estimate, so every one
+  // of the five circuits gets three beatable AI pace setters.
   var GHOST_DEFS = [
-    { id: 'ghost-vega', name: 'VEGA', color: 0x5fe8ff, css: '#5fe8ff', shipId: 'overtone', lapSeconds: 54, lateral: -14, start: 0.0035 },
-    { id: 'ghost-lyra', name: 'LYRA', color: 0x8f7cff, css: '#8f7cff', shipId: 'fighter', lapSeconds: 62, lateral: 15, start: 0.0065 },
-    { id: 'ghost-orion', name: 'ORION', color: 0xffb454, css: '#ffb454', shipId: 'xstarfighter', lapSeconds: 70, lateral: 1, start: 0.0095 }
+    { id: 'ghost-vega', name: 'VEGA', color: 0x5fe8ff, css: '#5fe8ff', shipId: 'overtone', paceFactor: 1.06, lateral: -14, start: 0.0035 },
+    { id: 'ghost-lyra', name: 'LYRA', color: 0x8f7cff, css: '#8f7cff', shipId: 'fighter', paceFactor: 1.16, lateral: 15, start: 0.0065 },
+    { id: 'ghost-orion', name: 'ORION', color: 0xffb454, css: '#ffb454', shipId: 'xstarfighter', paceFactor: 1.28, lateral: 1, start: 0.0095 }
   ];
+  var GHOST_REFERENCE_LAP_SECONDS = 95.3;
   var ghostsEnabled = false;
   var ghosts = [];
   var ghostLapsTotal = 3;
@@ -89,11 +91,16 @@
     ghostLapsTotal = Math.max(1, Math.round(num(laps, 3)));
     ghosts = [];
     if (!ghostsEnabled) return;
+    var paceBase = GHOST_REFERENCE_LAP_SECONDS;
+    try {
+      if (activeTrack && Number(activeTrack.lapEstimateSec) > 0) paceBase = Number(activeTrack.lapEstimateSec);
+    } catch (e) { /* fallback */ }
     for (var i = 0; i < GHOST_DEFS.length; i++) {
       var def = GHOST_DEFS[i];
       ghosts.push({
         id: def.id, name: def.name, color: def.color, css: def.css, shipId: def.shipId,
-        lapSeconds: def.lapSeconds, lateral: def.lateral, start: def.start,
+        lapSeconds: Math.round(paceBase * def.paceFactor * 10) / 10, paceFactor: def.paceFactor, lateral: def.lateral, start: def.start,
+        lostSeconds: 0,
         x: 0, y: null, z: 0, yaw: 0, progress: def.start, lap: 1, speedKph: 0,
         status: 'racing', placed: false
       });
@@ -167,13 +174,15 @@
     var list = [];
     for (var i = 0; i < ghosts.length; i++) {
       var gh = ghosts[i];
-      var raw = gh.start + elapsedSec / gh.lapSeconds;
+      // v10 items: missile / mine hits add lostSeconds, slowing the pace ghost rather than freezing it.
+      var effectiveElapsed = Math.max(0, elapsedSec - (gh.lostSeconds || 0));
+      var raw = gh.start + effectiveElapsed / gh.lapSeconds;
       var capped = Math.min(raw, maxLaps || ghostLapsTotal);
       gh.progress = capped;
       var done = raw >= (maxLaps || ghostLapsTotal);
       gh.lap = Math.min(maxLaps || ghostLapsTotal, Math.floor(capped) + 1);
       gh.status = done ? 'finished' : 'racing';
-      gh.speedKph = done ? 0 : Math.round(600 * 52 / gh.lapSeconds);
+      gh.speedKph = done ? 0 : Math.min(600, Math.round(600 * GHOST_REFERENCE_LAP_SECONDS / gh.lapSeconds));
       var p = sampleGhost(gh, capped, ship, fallbackY);
       gh.x = p.x; gh.z = p.z; gh.y = p.y; gh.yaw = p.yaw;
       list.push({
@@ -211,6 +220,25 @@
     return rows;
   }
 
+  // ---- v10 items: engine-side state shared by single-player and arena ----
+  function itemsModule() {
+    try { return (typeof bkcore !== 'undefined' && bkcore.hexgl && bkcore.hexgl.hexrushItems) || null; } catch (e) { return null; }
+  }
+  function itemsState() {
+    try { return (engine && engine.components && engine.components.arena && engine.components.arena.items) || null; } catch (e) { return null; }
+  }
+  function penalizeGhost(id, seconds) {
+    var loss = Math.max(0, Number(seconds) || 0);
+    if (!loss) return;
+    for (var i = 0; i < ghosts.length; i++) {
+      if (ghosts[i].id === id) {
+        ghosts[i].lostSeconds = (ghosts[i].lostSeconds || 0) + loss;
+        ghosts[i].status = 'racing';
+        return;
+      }
+    }
+  }
+
   function sendTelemetry() {
     if (!ready || !engine) return;
     var g = engine.gameplay;
@@ -226,9 +254,15 @@
       var sectorTracker = g._hrSectors || null;
       var sectorState = sectorTracker ? sectorTracker.current() : { nextCheckpoint: 0, lapsCompleted: 0 };
       var ghostList = updateGhosts(g, ship, sectorState, phase, g.maxLaps);
+      var itemMod = itemsModule();
+      var itemState = itemsState();
+      if (!ghostsEnabled && itemMod && itemState) {
+        try { itemMod.syncRivals(itemState, []); } catch (e) { /* ignore */ }
+      }
       if (ghostsEnabled && ghostList && engine.components.arena && bkcore.hexgl.hexrushRivals) {
         try {
           bkcore.hexgl.hexrushRivals.sync(engine.components.arena.rivals, ghostList);
+          if (itemMod && itemState) itemMod.syncRivals(itemState, ghostList);
         } catch (e) { /* ghosts are optional */ }
       }
       payload = {
@@ -262,7 +296,9 @@
         jumping: !!(ship.jumpSystem && ship.jumpSystem.active),
         // v7.4 single-player live map: ghost rivals + ranked standings.
         rivals: ghostList || [],
-        standings: standingsPayload(ghostList, ship, g, sectorState, phase)
+        standings: standingsPayload(ghostList, ship, g, sectorState, phase),
+        // v10: inventory / shield / slow timers / one-shot notice for the host HUD.
+        item: (itemMod && itemState) ? itemMod.getHud(itemState) : null
       };
     }
     post('telemetry', payload);
@@ -373,6 +409,15 @@
       // v7.4: single-player holographic pace ghosts (visual only, no physics authority).
       var ghostsOn = cfg.ghosts === true;
       resetGhosts(ghostsOn, laps);
+      var itemMod = itemsModule();
+      var itemState = itemsState();
+      if (itemMod && itemState) {
+        itemMod.reset(itemState, {
+          online: !!cfg.sync,
+          seed: trackId + ':v10:' + Date.now(),
+          onGhostHit: penalizeGhost
+        });
+      }
       // Swap only the visual hull; ShipControls physics stay identical for all five ships.
       var shipId = applyLocalShip(cfg.shipId || window.HEXRUSH_SHIP_ID);
       var ship = engine.components.shipControls;
@@ -421,6 +466,7 @@
       }
       engine.gameplay.onHexRushSector = function (evt) { post('sector', evt); };
       post('started', { laps: laps, difficulty: difficulty, shipId: shipId, sync: !!cfg.sync, goAt: cfg.goAt || null, ghosts: ghostsOn, trackId: trackId });
+      if (itemMod && itemState) itemMod.syncRivals(itemState, ghostsOn ? updateGhosts(engine.gameplay, ship, engine.gameplay._hrSectors ? engine.gameplay._hrSectors.current() : null, 'countdown', laps) || [] : []);
     } catch (e) {
       post('error', { message: '无法开始比赛：' + (e && e.message ? e.message : e) });
     } finally {
@@ -444,6 +490,19 @@
     audioPause(true);
     ended = true;
     resetGhosts(false, 0);
+    var abortItemsMod = itemsModule();
+    var abortItems = itemsState();
+    if (abortItemsMod && abortItems) {
+      try {
+        abortItemsMod.reset(abortItems, { online: false });
+        abortItems.active = false;
+        // 清空残留的护盾/减速计时，下一局由 startRace 完整重置。
+        if (engine.components && engine.components.shipControls) {
+          engine.components.shipControls.itemSlowFrames = 0;
+          engine.components.shipControls.itemShieldFrames = 0;
+        }
+      } catch (e) { /* optional */ }
+    }
     if (engine.components && engine.components.arena && bkcore.hexgl.hexrushRivals) {
       bkcore.hexgl.hexrushRivals.sync(engine.components.arena.rivals, []);
     }
@@ -489,9 +548,32 @@
       case 'rivals': {
         if (engine && engine.components && engine.components.arena &&
             bkcore.hexgl.hexrushRivals) {
-          bkcore.hexgl.hexrushRivals.sync(engine.components.arena.rivals,
-            Array.isArray(msg.rivals) ? msg.rivals : []);
+          var rivalsIn = Array.isArray(msg.rivals) ? msg.rivals : [];
+          bkcore.hexgl.hexrushRivals.sync(engine.components.arena.rivals, rivalsIn);
+          var rItemMod = itemsModule();
+          var rItems = itemsState();
+          if (rItemMod && rItems) {
+            rItemMod.syncRivals(rItems, rivalsIn, {
+              rank: msg.localRank != null ? msg.localRank : (msg.rank != null ? msg.rank : undefined),
+              total: msg.racerCount != null ? msg.racerCount : (msg.total != null ? msg.total : undefined)
+            });
+          }
         }
+        break;
+      }
+      case 'use-item': {
+        var useMod = itemsModule();
+        var useItems = itemsState();
+        if (useMod && useItems) {
+          var itemUse = useMod.use(useItems);
+          if (itemUse && itemUse.network) post('item-action', itemUse);
+        }
+        break;
+      }
+      case 'item-event': {
+        var eventMod = itemsModule();
+        var eventItems = itemsState();
+        if (eventMod && eventItems) eventMod.applyEvent(eventItems, msg.event || {});
         break;
       }
       default:
@@ -527,6 +609,8 @@
         ship: ship ? { x: ship.dummy.position.x, y: ship.dummy.position.y, z: ship.dummy.position.z, speed: ship.speed, boost: ship.boost, angular: ship.angular, roll: ship.roll, drift: ship.drift, driftCharge: ship.driftCharge, yaw: ship.rotation.y || 0 } : null,
         rivals: engine && engine.components && engine.components.arena && engine.components.arena.rivals && bkcore.hexgl.hexrushRivals ? bkcore.hexgl.hexrushRivals.count(engine.components.arena.rivals) : 0,
         ghosts: ghostsEnabled ? ghosts.length : 0,
+        aiPace: ghosts.map(function (gh) { return { id: gh.id, lapSeconds: gh.lapSeconds, lostSeconds: gh.lostSeconds || 0, progress: gh.progress }; }),
+        items: itemsModule() && itemsState() ? itemsModule().getDebug(itemsState()) : null,
         arena: engine && engine.components && engine.components.arena ? {
           dividers: engine.components.arena.roadworks ? engine.components.arena.roadworks.dividers.length : 0,
           checkpoints: engine.components.arena.sectors ? engine.components.arena.sectors.sectors.length : 0,

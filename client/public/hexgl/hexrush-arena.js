@@ -630,6 +630,7 @@
       roadworks: null,
       sectors: null,
       rivals: null,
+      items: null,
       trackPack: null,
       trailColors: theme ? [theme.primary, theme.secondary] : [0x61efff, 0xff9a4c],
       burstColors: theme ? [theme.warn, theme.primary, theme.edge] : [0xffd07a, 0x8df6ff, 0xff8de1]
@@ -852,6 +853,12 @@
     if (bkcore.hexgl.hexrushRivals) {
       state.rivals = bkcore.hexgl.hexrushRivals.build({ ctx: ctx, scene: scene });
     }
+    // v10: collectible item boxes / mines / shield bubbles / projectiles.
+    if (bkcore.hexgl.hexrushItems) {
+      state.items = bkcore.hexgl.hexrushItems.build({
+        ctx: ctx, scene: scene, shipControls: ctx.components.shipControls, route: DATA.route
+      });
+    }
 
     // ---- Original Aero Kit on the Feisar ship (recoloured per track theme).
     state.shipKit = buildShipKit(ship, theme);
@@ -962,6 +969,9 @@
     }
     if (state.rivals && bkcore.hexgl.hexrushRivals) {
       bkcore.hexgl.hexrushRivals.update(state.rivals, dt, state.camera, time);
+    }
+    if (state.items && bkcore.hexgl.hexrushItems) {
+      bkcore.hexgl.hexrushItems.update(state.items, dt, shipControls, time);
     }
 
     // Feisar's accent strips breathe with drift charge.

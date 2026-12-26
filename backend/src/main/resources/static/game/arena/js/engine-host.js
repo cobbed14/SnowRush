@@ -13,7 +13,7 @@ export function normalizeTrackId(value) {
 }
 
 export class EngineHost {
-  constructor(iframe, { onReady, onTelemetry, onFinish, onSector, onError, onLoading, quality = 1, trackId = 'aurora' } = {}) {
+  constructor(iframe, { onReady, onTelemetry, onFinish, onSector, onError, onLoading, onItemAction, quality = 1, trackId = 'aurora' } = {}) {
     this.iframe = iframe;
     this.quality = quality;
     this.trackId = normalizeTrackId(trackId);
@@ -23,6 +23,7 @@ export class EngineHost {
     this.onSector = onSector || (() => {});
     this.onError = onError || (() => {});
     this.onLoading = onLoading || (() => {});
+    this.onItemAction = onItemAction || (() => {});
     this.loaded = false;
     this.ready = false;
     this.booted = false;
@@ -68,6 +69,7 @@ export class EngineHost {
       case 'telemetry': this.onTelemetry(msg.data || {}); break;
       case 'finish': this.onFinish(msg.data || {}); break;
       case 'sector': this.onSector(msg.data || {}); break;
+      case 'item-action': this.onItemAction(msg.data || {}); break;
       case 'error': this.onError(msg.data?.message || '赛道引擎无法启动'); break;
       default: break;
     }
@@ -89,10 +91,12 @@ export class EngineHost {
     });
   }
 
-  rivals(list = []) {
-    this._post({ type: 'rivals', rivals: list });
+  rivals(list = [], meta = {}) {
+    this._post({ type: 'rivals', rivals: list, localRank: meta.rank, racerCount: meta.total });
   }
 
+  useItem() { this._post({ type: 'use-item' }); }
+  itemEvent(event = {}) { this._post({ type: 'item-event', event }); }
   pause(paused) { this._post({ type: 'pause', paused: !!paused }); }
   abort() { this._post({ type: 'abort' }); }
   destroy() {
