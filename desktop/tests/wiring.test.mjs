@@ -21,8 +21,8 @@ test('Electron 主进程：16:9 窗口、隔离预加载、本地服务、双模
   assert.match(main, /autoHideMenuBar:\s*false/);
   assert.match(main, /mainWindow\.setMenuBarVisibility\(true\)/);
   assert.match(main, /const DEFAULT_QUALITY = 2;/);
-  assert.match(main, /const APP_VERSION = '0\.3\.1';/);
-  assert.match(main, /const \{ startPairing, DEFAULT_PAIR_HTTPS_PORT, DEFAULT_PAIR_SETUP_PORT \} = require\('\.\/pairing\.cjs'\)/);
+  assert.match(main, /const APP_VERSION = '0\.4\.0';/);
+  assert.match(main, /const \{ startPairing, detectLanIps, DEFAULT_PAIR_HTTPS_PORT, DEFAULT_PAIR_SETUP_PORT \} = require\('\.\/pairing\.cjs'\)/);
   assert.match(main, /startPairing\(\{[\s\S]*?dataDir:\s*path\.join\(app\.getPath\('userData'\), 'pairing'\)/);
   assert.match(main, /attachPlayerGateway\(server\)[\s\S]*?issuePair\(user\)/);
   assert.match(main, /app\.on\('before-quit'[\s\S]*?p\.close\(\)\.catch/);
@@ -74,12 +74,24 @@ test('Electron 主进程：16:9 窗口、隔离预加载、本地服务、双模
   assert.match(main, /host:\s*'127\.0\.0\.1'/);
 });
 
-test('preload 仅暴露只读桌面运行信息，不泄漏文件/进程能力', () => {
+test('preload 仅暴露只读运行信息与固定主菜单 IPC，不泄漏文件/进程能力', () => {
   const preload = read(path.join(desktopDir, 'preload.cjs'));
   assert.match(preload, /contextBridge\.exposeInMainWorld\('hexrushDesktop', Object\.freeze\(info\)\)/);
   assert.match(preload, /standalone:\s*true/);
   assert.match(preload, /ipcRenderer\.sendSync\('hexrush:runtime'\)/);
-  assert.doesNotMatch(preload, /require\('node:fs'\)|require\('fs'\)|require\('node:child_process'\)|window\.require\s*=|ipcRenderer\.invoke|ipcRenderer\.send\(/);
+  assert.doesNotMatch(preload, /require\('node:fs'\)|require\('fs'\)|require\('node:child_process'\)|require\('child_process'\)|window\.require\s*=|exposeInMainWorld\('require'/);
+  // v0.4.0：只允许固定的局域网主菜单通道；不暴露通用 invoke/send(channel,...) 给页面。
+  const channels = [...preload.matchAll(/ipcRenderer\.(?:invoke|send)\('([^']+)'/g)].map((m) => m[1]).sort();
+  assert.deepEqual(channels, [
+    'hexrush:hub:back',
+    'hexrush:hub:host',
+    'hexrush:hub:hosts',
+    'hexrush:hub:join',
+    'hexrush:hub:solo',
+    'hexrush:hub:state',
+    'hexrush:lan:room',
+  ]);
+  assert.doesNotMatch(preload, /ipcRenderer\.(?:invoke|send)\(\s*[A-Za-z_$]/); // 不能把通道名做成参数
   const settingsPreload = read(path.join(desktopDir, 'settings-preload.cjs'));
   assert.match(settingsPreload, /contextBridge\.exposeInMainWorld\('hexrushSettings'/);
   assert.match(settingsPreload, /sendSync\('hexrush:settings:get'\)/);
@@ -128,7 +140,7 @@ test('客户端适配：v9.1 离线与在线统一按星星商店解锁飞艇，
 test('desktop 包清单：入口、脚本、ws 依赖与离线元数据', () => {
   const pkg = JSON.parse(read(path.join(desktopDir, 'package.json')));
   assert.equal(pkg.main, 'main.cjs');
-  assert.equal(pkg.version, '0.3.1');
+  assert.equal(pkg.version, '0.4.0');
   assert.ok(pkg.scripts && pkg.scripts.test && pkg.scripts.start && pkg.scripts.package);
   assert.ok(pkg.devDependencies.electron && pkg.devDependencies['@electron/packager']);
   assert.ok(pkg.dependencies.ws && pkg.dependencies['node-forge'], '桌面内嵌 WSS 网关、在线中继与本地证书生成依赖');

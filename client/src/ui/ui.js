@@ -402,10 +402,23 @@ export class UI {
 
     const rt = desktopRuntime();
     const online = desktopMode() === 'online';
-    const modeChip = rt
-      ? `<span class="desktop-mode-chip${online ? ' is-online' : ''}" title="${online ? escapeHtml(rt.serverUrl || '') : (rt.onlineError ? escapeHtml(rt.onlineError) : '离线单机模式')}">${online ? '在线' : '离线'}${online && rt.serverUrl ? ` · ${escapeHtml(String(rt.serverUrl).replace(/^https?:\/\//, ''))}` : ''}</span>`
+    const lanDesktop = !!(rt && rt.lan);
+    const lanRoleText = lanDesktop
+      ? (rt.lanRole === 'host' ? `局域网主机${rt.lanHostIp ? ` · ${rt.lanHostIp}` : ''}` : `局域网玩家${rt.lanHostName ? ` · ${rt.lanHostName}` : ''}`)
       : '';
-    const arenaBtn = online ? '<button class="hr-btn sm" id="btn-arena" type="button">联机大厅</button>' : '';
+    const modeText = lanDesktop
+      ? lanRoleText
+      : (online ? `在线${rt.serverUrl ? ` · ${String(rt.serverUrl).replace(/^https?:\/\//, '')}` : ''}` : '离线');
+    const modeTitle = lanDesktop
+      ? (rt.lanRole === 'host' ? '内嵌局域网主机已启动，同一 Wi-Fi 的其他 HexRush 玩家可在主菜单自动发现' : '已通过局域网连接房主的内嵌联机服务')
+      : (online ? escapeHtml(rt.serverUrl || '') : (rt.onlineError ? escapeHtml(rt.onlineError) : '离线单机模式'));
+    const modeChip = rt
+      ? `<span class="desktop-mode-chip${online || lanDesktop ? ' is-online' : ''}" title="${escapeHtml(modeTitle)}">${escapeHtml(modeText)}</span>`
+      : '';
+    // v0.4.0：桌面版任何模式都给联机入口；离线时点击回到统一主菜单，由内置主机/发现流程接管。
+    const arenaBtn = lanDesktop
+      ? '<button class="hr-btn sm" id="btn-arena" type="button">联机大厅</button>'
+      : (online ? '<button class="hr-btn sm" id="btn-arena" type="button">联机大厅</button>' : (rt ? '<button class="hr-btn sm" id="btn-arena" type="button">局域网联机</button>' : ''));
     this.showScreen(`
       <div class="hr-screen lobby-screen">
         <header class="lobby-nav">
@@ -503,7 +516,13 @@ export class UI {
     });
     this.screenRoot.querySelector('#btn-pair').onclick = () => onPair();
     const arenaBtnEl = this.screenRoot.querySelector('#btn-arena');
-    if (arenaBtnEl) arenaBtnEl.onclick = () => { location.href = `./arena/index.html${location.search}`; };
+    if (arenaBtnEl) arenaBtnEl.onclick = () => {
+      if (rt && !online && window.hexrushDesktop && typeof window.hexrushDesktop.openHub === 'function') {
+        window.hexrushDesktop.openHub();
+        return;
+      }
+      location.href = `./arena/index.html${location.search}`;
+    };
     this.screenRoot.querySelector('#btn-rules').onclick = () => this.showRules();
     this.screenRoot.querySelector('#btn-about').onclick = () => this.showAbout();
     this.screenRoot.querySelector('#btn-logout').onclick = () => this.emitLogout();

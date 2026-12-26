@@ -1,6 +1,6 @@
 'use strict';
 
-// HexRush 极速光轨 · 桌面版（Electron 主进程，v7.6：离线/在线双模式）
+// HexRush 极速光轨 · 桌面版（Electron 主进程，v0.4.0：统一主菜单 + 内置局域网联机）
 //
 // 设计要点：
 // 1. 画面与网页版完全同栈：内置本地 HTTP 服务（127.0.0.1 固定端口 17861 优先，占用顺延）托管 client/dist
@@ -9,19 +9,24 @@
 //    （HTTPS 17862 / 首次引导 17863；/api/pair 签发真实配对码 + 本机 /ws?role=player 玩家通道），无需 Java/外网；
 // 3. 在线模式：主进程经 online-proxy.cjs 把 /api/* 反向代理到 Java 后端、/ws 中继到后端 WebSocket 网关
 //    （本机服务仍只监听 127.0.0.1）；后端地址/CA 证书在「联机 → 服务器设置…」或命令行 --mode/--server/--gateway/--ca 配置；
-// 4. 窗口固定 16:9（1280×720 内容区），菜单栏常显，画质通过 ?quality=0..3 透传并持久化；
+// 4. v0.4.0：安装包内置精简 JRE 与 Java 后端，双击先从统一主菜单选择「单人竞速 / 创建局域网房间 / 加入局域网房间」；
+//    房主由本进程拉起内嵌后端并 UDP 广播，局域网内其它 HexRush 安装包自动发现并严格校验指纹后加入；
+// 5. 窗口固定 16:9（1280×720 内容区），菜单栏常显，画质通过 ?quality=0..3 透传并持久化；
 //    quality=1 与参考截图同档（半分辨率纹理、无超采样），quality=2 为默认高画质（全尺寸纹理 + 超采样 + MSAA）。
 
 const { app, BrowserWindow, Menu, dialog, shell, session, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const { createStore } = require('./offline-store.cjs');
 const { startGameServer } = require('./server.cjs');
-const { startPairing, DEFAULT_PAIR_HTTPS_PORT, DEFAULT_PAIR_SETUP_PORT } = require('./pairing.cjs');
+const { startPairing, detectLanIps, DEFAULT_PAIR_HTTPS_PORT, DEFAULT_PAIR_SETUP_PORT } = require('./pairing.cjs');
 const { createOnlineProxy, normalizeOnlineConfig } = require('./online-proxy.cjs');
+const { startLanHost } = require('./lan-host.cjs');
+const { createLanDiscovery, createHostBeacon, fetchHostCa, LAN_DISCOVERY_PORT, ROOM_CODE_RE } = require('./lan-discovery.cjs');
 
 const APP_NAME = 'HexRush';
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.4.0';
 const DEFAULT_QUALITY = 2;
 // 固定本地端口：localStorage / IndexedDB 按 origin（含端口）隔离，端口每次随机会导致登录态与选船丢失。
 const DEFAULT_PORT = 17861;
@@ -40,6 +45,12 @@ let pairing = null;
 let pairingError = null;
 let store = null;
 let profileDir = '';
+let lanDiscovery = null;
+let lanDiscoveryError = null;
+let lanHost = null;
+let hostBeacon = null;
+let activeLanRoom = '';
+let transitioning = false;
 let settings = {
   quality: DEFAULT_QUALITY,
   serverPort: DEFAULT_PORT,
@@ -54,6 +65,10 @@ let runtime = {
   wsBase: null,
   appVersion: APP_VERSION,
   onlineError: null,
+  lan: false,
+  lanRole: null,
+  lanHostName: null,
+  lanHostIp: null,
 };
 const cli = { mode: '', serverUrl: '', gatewayUrl: '', caFile: '' };
 let ipcRegistered = false;
@@ -70,6 +85,9 @@ if (customProfileDir) {
   profileDir = path.resolve(customProfileDir);
   fs.mkdirSync(profileDir, { recursive: true });
   app.setPath('userData', profileDir);
+} else if (app.isPackaged) {
+  // electron-builder 的 productName 是 HexRush；继续沿用旧版桌面端的数据目录，升级后存档/登录态不丢。
+  app.setPath('userData', path.join(app.getPath('appData'), 'hexrush-desktop'));
 }
 
 function settingsFile() {
@@ -138,12 +156,18 @@ function arenaUrl(quality) {
   return `${gameServer.url}/arena/index.html?quality=${quality}`;
 }
 
+/** 统一主菜单（启动大厅）：单机 / 创建局域网房间 / 加入局域网房间。 */
+function loadHub() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  mainWindow.loadFile(path.join(__dirname, 'hub.html'));
+}
+
 function loadGame(quality) {
   if (!mainWindow) return;
   mainWindow.loadURL(pageUrl(quality));
 }
 
-function loadArena(quality) {
+function loadArena(quality, { room = '' } = {}) {
   if (!mainWindow || !gameServer) return;
   if (runtime.mode !== 'online') {
     dialog.showMessageBox(mainWindow, {
@@ -155,7 +179,8 @@ function loadArena(quality) {
     });
     return;
   }
-  mainWindow.loadURL(arenaUrl(quality));
+  const url = arenaUrl(quality);
+  mainWindow.loadURL(room && ROOM_CODE_RE.test(room) ? `${url}&room=${encodeURIComponent(room)}` : url);
 }
 
 function resolvedCaFile(inputCa) {
@@ -214,7 +239,7 @@ async function resolveOnlineState() {
   return { proxy: null, error: `联机服务器不可达：${probed.message}` };
 }
 
-function makeRuntime(proxy, error) {
+function makeRuntime(proxy, error, lanInfo = null) {
   if (proxy) {
     return {
       mode: 'online',
@@ -224,6 +249,10 @@ function makeRuntime(proxy, error) {
       wsBase: null,
       appVersion: APP_VERSION,
       onlineError: proxy.caError || null,
+      lan: !!lanInfo,
+      lanRole: lanInfo ? lanInfo.role : null,
+      lanHostName: lanInfo ? lanInfo.hostName || null : null,
+      lanHostIp: lanInfo ? lanInfo.ip || null : null,
     };
   }
   return {
@@ -234,15 +263,21 @@ function makeRuntime(proxy, error) {
     wsBase: null,
     appVersion: APP_VERSION,
     onlineError: error || null,
+    lan: false,
+    lanRole: null,
+    lanHostName: null,
+    lanHostIp: null,
   };
 }
 
 function buildMenu() {
   const current = activeQuality();
   const onlineNow = runtime.mode === 'online';
-  const modeLabel = onlineNow
-    ? `当前：在线 · ${runtime.serverUrl}`
-    : (runtime.onlineError ? '当前：离线（联机配置未生效）' : '当前：离线模式');
+  const modeLabel = runtime.lan
+    ? `当前：局域网${runtime.lanRole === 'host' ? '主机' : '玩家'}${runtime.lanRole === 'host' ? ` · ${runtime.lanHostIp || ''}` : (runtime.lanHostName ? ` · ${runtime.lanHostName}` : '')}`
+    : (onlineNow
+      ? `当前：在线 · ${runtime.serverUrl}`
+      : (runtime.onlineError ? '当前：离线（联机配置未生效）' : '当前：离线模式'));
   const qualityRadios = QUALITY_ITEMS.map((item) => ({
     label: item.label,
     type: 'radio',
@@ -260,6 +295,8 @@ function buildMenu() {
     {
       label: '游戏',
       submenu: [
+        { label: '返回游戏主菜单', accelerator: 'CmdOrCtrl+Shift+H', click: () => { returnToHub().catch((e) => dialog.showErrorBox('返回主菜单失败', e && e.message ? e.message : String(e))); } },
+        { type: 'separator' },
         { label: '重新载入', accelerator: 'CmdOrCtrl+R', click: () => mainWindow && mainWindow.webContents.reload() },
         { type: 'separator' },
         { label: '退出', accelerator: 'Alt+F4', role: 'quit' },
@@ -270,6 +307,7 @@ function buildMenu() {
       submenu: [
         { label: modeLabel, enabled: false },
         { type: 'separator' },
+        { label: '局域网联机（主菜单）…', click: () => { returnToHub().catch((e) => dialog.showErrorBox('打开主菜单失败', e && e.message ? e.message : String(e))); } },
         { label: '服务器设置…', click: () => openSettingsWindow() },
         { label: '进入联机大厅', enabled: onlineNow && !!gameServer, click: () => loadArena(activeQuality()) },
         { label: '返回单人竞速', click: () => loadGame(activeQuality()) },
@@ -418,6 +456,9 @@ async function restartRuntime() {
   if (restarting) return;
   restarting = true;
   try {
+    await stopHostBeacon();
+    await stopLanHostProcess();
+    activeLanRoom = '';
     if (gameServer) {
       const old = gameServer;
       gameServer = null;
@@ -436,6 +477,230 @@ async function restartRuntime() {
   } finally {
     restarting = false;
   }
+}
+
+// ---------------------------------------------------------------------------
+// v0.4.0 统一主菜单 + 局域网联机（内嵌 Java 后端 / UDP 发现 / 严格证书校验）
+// ---------------------------------------------------------------------------
+
+async function closeGameServer() {
+  if (!gameServer) return;
+  const old = gameServer;
+  gameServer = null;
+  try { await old.close(); } catch (e) { /* noop */ }
+  await new Promise((r) => setTimeout(r, 120));
+}
+
+async function stopHostBeacon() {
+  if (!hostBeacon) return;
+  const beacon = hostBeacon;
+  hostBeacon = null;
+  try { await beacon.stop(); } catch (e) { /* noop */ }
+}
+
+async function stopLanHostProcess() {
+  if (!lanHost) return;
+  const host = lanHost;
+  lanHost = null;
+  try { await host.stop(); } catch (e) { /* noop */ }
+}
+
+function bundledRuntimeDir() {
+  return app.isPackaged ? path.join(process.resourcesPath, 'runtime') : path.join(__dirname, 'runtime');
+}
+
+function firstLine(message) {
+  return String(message || '').split(/\r?\n/)[0].slice(0, 240);
+}
+
+/** 确保当前处于离线单机运行时（内含单机手机体感手柄），供主菜单和从联机返回时使用。 */
+async function ensureOfflineRuntime() {
+  await closeGameServer();
+  await stopHostBeacon();
+  await stopLanHostProcess();
+  activeLanRoom = '';
+  await ensurePairing(true);
+  gameServer = await startLocalServer(null, null, pairingFacade());
+  runtime = makeRuntime(null, null);
+  buildMenu();
+  return runtime;
+}
+
+function listDiscoveredHosts() {
+  if (!lanDiscovery) return [];
+  return lanDiscovery.list();
+}
+
+async function startLanDiscovery() {
+  if (lanDiscovery) return;
+  try {
+    const discovery = createLanDiscovery({ port: LAN_DISCOVERY_PORT, logger: console });
+    await discovery.start();
+    lanDiscovery = discovery;
+    lanDiscoveryError = null;
+    console.log(`[hexrush-desktop] LAN discovery listening on UDP ${LAN_DISCOVERY_PORT}`);
+  } catch (e) {
+    lanDiscovery = null;
+    lanDiscoveryError = e && e.message ? e.message : String(e);
+    console.warn('[hexrush-desktop] 局域网发现不可用:', lanDiscoveryError);
+  }
+}
+
+/** 从主菜单进入单人竞速：离线运行时已在运行则直接切页，否则先恢复离线服务。 */
+async function enterSoloFromHub() {
+  if (transitioning) return { ok: false, message: '正在切换模式，请稍候' };
+  transitioning = true;
+  try {
+    if (runtime.mode !== 'offline' || runtime.lan || !gameServer) await ensureOfflineRuntime();
+    loadGame(activeQuality());
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: `无法启动单人模式：${firstLine(e && e.message ? e.message : e)}` };
+  } finally {
+    transitioning = false;
+  }
+}
+
+/** 成为局域网房主：启动内嵌 Java 后端 + 本地代理，广播主机信息，并直接进入联机大厅。 */
+async function startLanHostFromHub() {
+  if (transitioning) return { ok: false, message: '正在切换模式，请稍候' };
+  transitioning = true;
+  let started = null;
+  let proxy = null;
+  try {
+    await closeGameServer();
+    await stopPairing();
+    await stopHostBeacon();
+    await stopLanHostProcess();
+    activeLanRoom = '';
+    try {
+      started = await startLanHost({
+        runtimeDir: bundledRuntimeDir(),
+        dataDir: path.join(app.getPath('userData'), 'lan-server'),
+        lanIps: detectLanIps(),
+        hostName: os.hostname() || 'HexRush Host',
+        version: APP_VERSION,
+        logger: console,
+      });
+      lanHost = started;
+      if (lanDiscovery) lanDiscovery.ignore(started.hostId);
+      proxy = createOnlineProxy({
+        serverUrl: started.url,
+        gatewayUrl: started.gatewayUrl,
+        caFile: started.caCertFile,
+        appVersion: APP_VERSION,
+        probeTimeoutMs: 3000,
+      });
+      const probed = await proxy.probe();
+      if (!probed.ok) throw new Error(probed.message);
+      runtime = makeRuntime(proxy, null, { role: 'host', hostName: started.name, ip: started.publicHost });
+      gameServer = await startLocalServer(proxy, null, null);
+      runtime.wsBase = `ws://127.0.0.1:${gameServer.port}`;
+      const ownHost = started;
+      hostBeacon = createHostBeacon({
+        port: LAN_DISCOVERY_PORT,
+        getInfo: () => ({
+          hostId: ownHost.hostId,
+          name: ownHost.name,
+          restPort: ownHost.restPort,
+          gatewayPort: ownHost.gatewayPort,
+          setupPort: ownHost.setupPort,
+          caFingerprint: ownHost.caFingerprint,
+          appVersion: APP_VERSION,
+          room: activeLanRoom,
+        }),
+        logger: console,
+      });
+      await hostBeacon.start();
+      console.log(`[hexrush-desktop] LAN host ready: ${started.lanUrl} (rest=${started.restPort}, gateway=${started.gatewayPort}, setup=${started.setupPort})`);
+      buildMenu();
+      loadArena(activeQuality());
+      return { ok: true, host: started.name, room: activeLanRoom };
+    } catch (e) {
+      const full = e && e.message ? e.message : String(e);
+      console.error('[hexrush-desktop] 启动局域网主机失败:', full);
+      await stopHostBeacon();
+      try { if (proxy) proxy.close(); } catch (e2) { /* noop */ }
+      await closeGameServer();
+      await stopLanHostProcess();
+      await ensureOfflineRuntime();
+      return {
+        ok: false,
+        message: `无法创建局域网房间：${firstLine(full)}`,
+        detail: e && e.logFile ? `详细日志：${e.logFile}` : '',
+      };
+    }
+  } finally {
+    transitioning = false;
+  }
+}
+
+/** 以玩家身份加入局域网主机：校验发现指纹 → 下载公开根证书 → 严格 TLS 探测 → 进入联机大厅。 */
+async function joinLanHostFromHub(hostId) {
+  if (transitioning) return { ok: false, message: '正在切换模式，请稍候' };
+  const host = lanDiscovery ? lanDiscovery.get(hostId) : null;
+  if (!host) return { ok: false, message: '这台主机已离线或不在同一局域网，请等待列表刷新后重试' };
+  transitioning = true;
+  let proxy = null;
+  try {
+    await closeGameServer();
+    await stopPairing();
+    await stopHostBeacon();
+    await stopLanHostProcess();
+    try {
+      const cert = await fetchHostCa(host.ip, host.setupPort, host.caFingerprint);
+      const serverUrl = `https://${host.ip}:${host.restPort}`;
+      const gatewayUrl = `wss://${host.ip}:${host.gatewayPort}/ws`;
+      proxy = createOnlineProxy({ serverUrl, gatewayUrl, caPem: cert.pem, appVersion: APP_VERSION, probeTimeoutMs: 3500 });
+      const probed = await proxy.probe();
+      if (!probed.ok) throw new Error(probed.message);
+      runtime = makeRuntime(proxy, null, { role: 'guest', hostName: host.name, ip: host.ip });
+      gameServer = await startLocalServer(proxy, null, null);
+      runtime.wsBase = `ws://127.0.0.1:${gameServer.port}`;
+      console.log(`[hexrush-desktop] LAN guest connected: ${host.name} @ ${host.ip}:${host.restPort} room=${host.room || '-'}`);
+      buildMenu();
+      loadArena(activeQuality(), { room: host.room });
+      return { ok: true, host: host.name, room: host.room };
+    } catch (e) {
+      const full = e && e.message ? e.message : String(e);
+      console.error('[hexrush-desktop] 加入局域网主机失败:', full);
+      try { if (proxy) proxy.close(); } catch (e2) { /* noop */ }
+      proxy = null;
+      await closeGameServer();
+      await ensureOfflineRuntime();
+      return { ok: false, message: `无法加入 ${host.name}：${firstLine(full)}` };
+    }
+  } finally {
+    transitioning = false;
+  }
+}
+
+/** 从游戏/联机大厅回到统一主菜单：停掉主机子进程/代理/手机配对，恢复离线主菜单运行时。 */
+async function returnToHub() {
+  if (transitioning) return { ok: false, message: '正在切换模式，请稍候' };
+  transitioning = true;
+  try {
+    await closeGameServer();
+    await stopHostBeacon();
+    await stopLanHostProcess();
+    await stopPairing();
+    await ensureOfflineRuntime();
+    if (mainWindow && !mainWindow.isDestroyed()) loadHub();
+    return { ok: true };
+  } catch (e) {
+    console.error('[hexrush-desktop] 返回主菜单失败:', e);
+    return { ok: false, message: `返回主菜单失败：${firstLine(e && e.message ? e.message : e)}` };
+  } finally {
+    transitioning = false;
+  }
+}
+
+/** 联机大厅页面建房/入房/退房时上报当前房间码，让房主 Beacon 带上，其他人可一键预填加入。 */
+function reportLanRoom(code) {
+  if (!runtime.lan || runtime.lanRole !== 'host') return;
+  const next = String(code || '').trim().toUpperCase();
+  activeLanRoom = ROOM_CODE_RE.test(next) ? next : '';
+  if (hostBeacon) hostBeacon.sendNow();
 }
 
 function ipcRuntimePayload() {
@@ -513,9 +778,32 @@ function registerIpc() {
   ipcMain.on('hexrush:settings:close', () => {
     if (settingsWindow && !settingsWindow.isDestroyed()) settingsWindow.close();
   });
+  // v0.4.0 统一主菜单 / 局域网联机 IPC（只接受主窗口页面的调用）
+  const fromMain = (event) => !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents;
+  ipcMain.handle('hexrush:hub:state', (event) => {
+    if (!fromMain(event)) return null;
+    return {
+      appVersion: APP_VERSION,
+      quality: activeQuality(),
+      hosts: listDiscoveredHosts(),
+      discoveryError: lanDiscoveryError || null,
+      runtime: { mode: runtime.mode, lan: runtime.lan, lanRole: runtime.lanRole },
+    };
+  });
+  ipcMain.handle('hexrush:hub:hosts', (event) => {
+    if (!fromMain(event)) return [];
+    return listDiscoveredHosts();
+  });
+  ipcMain.handle('hexrush:hub:solo', (event) => fromMain(event) ? enterSoloFromHub() : { ok: false, message: '无效窗口' });
+  ipcMain.handle('hexrush:hub:host', (event) => fromMain(event) ? startLanHostFromHub() : { ok: false, message: '无效窗口' });
+  ipcMain.handle('hexrush:hub:join', (event, hostId) => fromMain(event) ? joinLanHostFromHub(String(hostId || '')) : { ok: false, message: '无效窗口' });
+  ipcMain.handle('hexrush:hub:back', (event) => fromMain(event) ? returnToHub() : { ok: false, message: '无效窗口' });
+  ipcMain.on('hexrush:lan:room', (event, code) => {
+    if (fromMain(event)) reportLanRoom(code);
+  });
 }
 
-function createWindow() {
+function createWindow(initialView = 'game') {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 720,
@@ -570,7 +858,8 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  loadGame(activeQuality());
+  if (initialView === 'hub') loadHub();
+  else loadGame(activeQuality());
 }
 
 async function startLocalServer(onlineProxy, onlineError, pairingFacade = null) {
@@ -622,13 +911,24 @@ async function boot() {
     app.quit();
     return;
   }
-  const state = await resolveOnlineState();
-  const offline = !state.proxy;
-  await ensurePairing(offline);
+  let initialView = 'hub';
   try {
-    gameServer = await startLocalServer(state.proxy, state.error, offline ? pairingFacade() : null);
-    runtime = makeRuntime(state.proxy, state.error);
-    if (state.proxy) runtime.wsBase = `ws://127.0.0.1:${gameServer.port}`;
+    if (cli.mode) {
+      // 兼容旧脚本/高级用法：显式 --mode=offline|online 时仍直接进入游戏页（不显示主菜单）。
+      const state = await resolveOnlineState();
+      const offline = !state.proxy;
+      await ensurePairing(offline);
+      gameServer = await startLocalServer(state.proxy, state.error, offline ? pairingFacade() : null);
+      runtime = makeRuntime(state.proxy, state.error);
+      if (state.proxy) runtime.wsBase = `ws://127.0.0.1:${gameServer.port}`;
+      initialView = 'game';
+    } else {
+      // 默认入口：离线运行时只作为本机档案/单机手机手柄服务，窗口先显示统一主菜单。
+      await ensurePairing(true);
+      gameServer = await startLocalServer(null, null, pairingFacade());
+      runtime = makeRuntime(null, null);
+      await startLanDiscovery();
+    }
   } catch (e) {
     dialog.showErrorBox('HexRush 启动失败', `${e.message || e}\n\n请确认安装目录完整（resources/app/app/game/index.html 应存在）。`);
     if (pairing) { const p = pairing; pairing = null; p.close().catch(() => {}); }
@@ -641,7 +941,7 @@ async function boot() {
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => callback(false));
 
   buildMenu();
-  createWindow();
+  createWindow(initialView);
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -666,6 +966,21 @@ if (!gotLock) {
   });
 
   app.on('before-quit', () => {
+    if (lanDiscovery) {
+      const d = lanDiscovery;
+      lanDiscovery = null;
+      d.close().catch(() => {});
+    }
+    if (hostBeacon) {
+      const b = hostBeacon;
+      hostBeacon = null;
+      b.stop().catch(() => {});
+    }
+    if (lanHost) {
+      const h = lanHost;
+      lanHost = null;
+      h.stop().catch(() => {});
+    }
     if (pairing) {
       const p = pairing;
       pairing = null;

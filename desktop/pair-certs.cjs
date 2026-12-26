@@ -137,6 +137,29 @@ function publicKeysMatch(cert, privateKey) {
 }
 
 /**
+ * 把 pair-certs 生成的服务器证书/私钥/根证书打包成 Java 可直接加载的 PKCS#12。
+ * 内嵌局域网主机的 Spring Boot (Tomcat) 与 Netty 网关共用这份 keystore。
+ * 使用 3DES 口令加密（JDK 17 开箱即支持）；friendlyName 写成 snowrush，
+ * 对应后端配置里的 server.ssl.key-alias。
+ *
+ * @param {{ serverCertPem: string, serverKeyPem: string, caCertPem: string, password: string, friendlyName?: string }} options
+ * @returns {Buffer}
+ */
+function createPkcs12({ serverCertPem, serverKeyPem, caCertPem, password, friendlyName = 'snowrush' }) {
+  if (!serverCertPem || !serverKeyPem || !caCertPem) throw new Error('createPkcs12 需要服务器证书、私钥与根证书');
+  if (!password) throw new Error('createPkcs12 需要非空密码');
+  const privateKey = forge.pki.privateKeyFromPem(serverKeyPem);
+  const cert = forge.pki.certificateFromPem(serverCertPem);
+  const caCert = forge.pki.certificateFromPem(caCertPem);
+  const pfx = forge.pkcs12.toPkcs12Asn1(privateKey, [cert, caCert], password, {
+    algorithm: '3des',
+    friendlyName,
+    generateLocalKeyId: true,
+  });
+  return Buffer.from(forge.asn1.toDer(pfx).getBytes(), 'binary');
+}
+
+/**
  * 确保证书目录里有一套可用的根证书与覆盖当前局域网 IP 的服务器证书。
  * 复用条件：CA 与服务器证书/私钥都能解析、未过期、且服务器证书的 SAN 覆盖本次所需 IP/主机名。
  * 否则只用原 CA 重签服务器证书（只有 CA 本身缺失/损坏/临期时才重建 CA）。
@@ -209,6 +232,7 @@ function ensureCertificates({ dir, lanIps = [], hostname = '', now = Date.now() 
 
 module.exports = {
   ensureCertificates,
+  createPkcs12,
   normalizeIps,
   normalizeDns,
   CA_CERT_FILE,

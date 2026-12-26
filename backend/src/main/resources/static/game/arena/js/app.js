@@ -60,6 +60,10 @@ class ArenaApp {
     this._lastItemNoticeSeq = 0;
     this._raceLoopBound = (ts) => this._raceLoop(ts);
     this._heroLoopBound = (ts) => this._heroLoop(ts);
+    // v0.4.0：桌面版内置局域网联机（主菜单创建/加入）时的标识，用于把邀请文案切换为“同一 Wi-Fi 自动发现”。
+    const desktop = typeof window !== 'undefined' ? window.hexrushDesktop : null;
+    this.desktopLan = !!(desktop && desktop.runtime && desktop.runtime.lan);
+    this.desktopLanRole = desktop && desktop.runtime ? String(desktop.runtime.lanRole || '') : '';
   }
 
   _blankRace() {
@@ -136,8 +140,28 @@ class ArenaApp {
     return { code: '', expiresAt: 0, controllerUrl: '', bootstrapUrl: '', connected: false, busy: false };
   }
 
+  /** v0.4.0：桌面局域网模式下把当前房间码同步给房主 Beacon，供同一局域网的其它玩家一键预填加入。 */
+  _reportLanRoom(code) {
+    try {
+      const desktop = typeof window !== 'undefined' ? window.hexrushDesktop : null;
+      if (desktop && typeof desktop.reportLanRoom === 'function') desktop.reportLanRoom(code || '');
+    } catch (e) { /* 普通网页/旧桌面版无此桥接 */ }
+  }
+
+  _adaptDesktopLanUi() {
+    if (!this.desktopLan) return;
+    document.body.classList.add('desktop-lan');
+    const setText = (id, text) => { if (this.el[id]) this.el[id].textContent = text; };
+    setText('inviteTitle', '同一 Wi-Fi 的朋友已自动发现这台主机');
+    setText('inviteDesc', '让队友打开同一个 HexRush 安装包，在主菜单「发现的主机」里点击这台电脑即可。进入后会预填下方房间码，输入昵称就能入座；也可以把房间码直接告诉朋友。');
+    setText('inviteMeta', 'HexRush 桌面版 · 局域网直连 · 免配置');
+    setText('btnCopyLink', '复制邀请语');
+    setText('lobbyWarning', '队友无需浏览器、无需安装 Java：打开 HexRush，在同一 Wi-Fi 的「发现的主机」里点击本机。若列表里没出现，请确认两台电脑连接同一个路由器/热点，并允许 HexRush 通过 Windows 专用网络防火墙。手机不从这里加入：请各自在候场区绑定体感手柄。');
+  }
+
   async init() {
     this._bindEvents();
+    this._adaptDesktopLanUi();
     const params = new URLSearchParams(location.search);
     const roomParam = String(params.get('room') || '').trim().toUpperCase();
     if (ROOM_RE.test(roomParam)) {
@@ -208,6 +232,7 @@ class ArenaApp {
       if (!el.phonePairLayer.hidden) { el.phonePairLayer.hidden = true; return; }
       if (!el.confirmLayer.hidden) this._closeConfirm(false);
     });
+    window.addEventListener('pagehide', () => this._reportLanRoom(''));
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         // Drop held keys/buttons when the tab is hidden so the car does not
@@ -551,6 +576,7 @@ class ArenaApp {
       self: { ...data.player },
     };
     this.room = data.room;
+    this._reportLanRoom(this.room?.code || '');
     this.livePlayers = [];
     this.phone = this._blankPhone();
     this._impactSequence = 0;
@@ -571,6 +597,9 @@ class ArenaApp {
   // ───────────────────────────── lobby / socket ─────────────────────────────
   _inviteLink() {
     if (!this.session || !this.room) return '';
+    if (this.desktopLan) {
+      return `来 HexRush 和我同场竞速！打开 HexRush 桌面版，在同一 Wi-Fi 的「发现的主机」里点击加入，房间码：${this.room.code}`;
+    }
     const base = this.session.inviteBaseUrl || `${location.origin}/game/arena/index.html`;
     return `${base}?room=${encodeURIComponent(this.room.code)}`;
   }
@@ -1614,6 +1643,7 @@ class ArenaApp {
     this._cleanupRaceRuntime(hadActiveRace);
     this.session = null;
     this.room = null;
+    this._reportLanRoom('');
     this.roomTrackId = '';
     this.phase = 'home';
     this.race = this._blankRace();

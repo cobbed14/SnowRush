@@ -2,6 +2,20 @@
 
 All notable changes to HexRush are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses Conventional Commits.
 
+## [Desktop 0.4.0] - 2026-12-26
+
+### Added
+- **One installer, one entry, LAN multiplayer out of the box**: the Windows NSIS installer (`HexRush-Setup-0.4.0-win32-x64.exe`) bundles a jlink Java 17 runtime and the Spring Boot + Netty backend. Launching `HexRush` opens a self-contained unified hub with **单人竞速 / 创建局域网房间 / 发现的主机** instead of separate browser/server/desktop flows.
+- **Embedded LAN host** (`desktop/lan-host.cjs`): each installed copy can host by spawning the bundled backend on ports `18443` (HTTPS REST) / `19443` (WSS gateway) / `18088` (phone cert bootstrap), auto-shifting all three if occupied. Per-host CA/server certificates are generated locally, exported to PKCS#12 via new `pair-certs.createPkcs12()`, and reused by Tomcat, Netty and phone onboarding. Host data lives in `%APPDATA%\hexrush-desktop\lan-server` (H2 file DB, persistent JWT secret, logs).
+- **Zero-config LAN discovery** (`desktop/lan-discovery.cjs`): UDP 47821 beacons list `name / IP / version / active room code`, expire after 5 s and send a goodbye on stop. Joining verifies the SHA-256 fingerprint of the public CA fetched from the host's HTTP onboarding endpoint, then keeps strict TLS verification (`rejectUnauthorized:true`) through the extended `caPem` trust anchor in `online-proxy.cjs`.
+- **Desktop LAN lobby**: the arena page detects desktop LAN mode, hides the unusable browser QR, explains same-Wi-Fi auto-discovery, copies a ready-to-send invite message, and reports the active room code to the host beacon so guests get it auto-filled. The offline desktop lobby now always shows a 「局域网联机」 button that returns to the hub.
+- **Installer customization**: app icon derived from the Ship 03 key art; NSIS firewall rules for TCP host ports and UDP discovery; per-machine one-click install, desktop/start-menu shortcuts, old `%APPDATA%\hexrush-desktop` profiles preserved.
+
+### Changed
+- `desktop` version **0.4.0**; default startup goes to the hub with offline services + LAN discovery running. Legacy `--mode=offline|online --server=...` direct boot and public-server settings remain available for scripts/advanced use.
+- `desktop/scripts/package.mjs` now ships `desktop/runtime` beside `app.asar`; new `npm run runtime` regenerates the bundled JRE/backend, new `npm run dist:win` builds the NSIS installer.
+- No gameplay, track, ship or wire-protocol changes; product gameplay version remains **v10.0.1**. See `docs/v10.1-desktop-one-installer-lan.md`.
+
 ## [10.0.1] - 2026-12-26
 
 ### Changed

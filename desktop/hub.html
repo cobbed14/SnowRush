@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'" />
+  <title>HexRush 极速光轨</title>
+  <link rel="stylesheet" href="hub.css" />
+</head>
+<body>
+  <canvas id="stars" aria-hidden="true"></canvas>
+  <div class="aurora aurora-a" aria-hidden="true"></div>
+  <div class="aurora aurora-b" aria-hidden="true"></div>
+  <div class="horizon" aria-hidden="true"></div>
+
+  <main class="hub">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48"><path d="M8 36 24 6l16 30-16-7-16 7Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M16 33.5 24 19l8 14.5-8-3.5-8 3.5Z" fill="currentColor" opacity=".72"/></svg>
+        </span>
+        <div class="brand-copy"><b>HEXRUSH</b><span>极速光轨</span></div>
+        <span class="brand-edition">DESKTOP · LAN EDITION</span>
+      </div>
+      <div class="top-meta">
+        <span class="version-pill">v<span id="appVersion">0.4.0</span></span>
+        <span class="engine-pill"><i></i> 内置联机引擎已随包安装</span>
+      </div>
+    </header>
+
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow"><span></span> ONE INSTALLER // TWO WAYS TO RACE</p>
+        <h1>一个安装包，<em>直接开局。</em></h1>
+        <p class="lead">不用装 Java，不用开浏览器，也不用配置服务器。自己练圈，或者和同一 Wi-Fi 下的朋友立刻同场竞速。</p>
+      </div>
+      <div class="hero-badges" aria-hidden="true">
+        <div class="badge"><b>05</b><span>赛道</span></div>
+        <div class="badge"><b>08</b><span>同房间人数</span></div>
+        <div class="badge"><b>4</b><span>赛道道具</span></div>
+      </div>
+    </section>
+
+    <section class="modes">
+      <article class="mode-card solo-card">
+        <div class="card-top">
+          <span class="card-icon solo-icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64"><path d="M32 7c-5 8-8 17-8 26l-12 10 4 8 16-6 16 6 4-8-12-10c0-9-3-18-8-26Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 20v16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="32" cy="44" r="3" fill="currentColor"/></svg>
+          </span>
+          <div>
+            <span class="kicker">SOLO // OFFLINE READY</span>
+            <h2>单人竞速</h2>
+          </div>
+        </div>
+        <p class="card-desc">离线档案与本地排行榜随开随玩。五条赛道、三种赛制、AI 幽灵对手与成就星级全部可用，不需要任何网络。</p>
+        <ul class="feature-list">
+          <li><i></i>五条科幻赛道 · 三种赛制</li>
+          <li><i></i>本地账号、成就星级与皮肤商店</li>
+          <li><i></i>可选：手机体感手柄（同一 Wi-Fi 扫码）</li>
+        </ul>
+        <div class="card-foot">
+          <button id="btnSolo" class="cta cta-solo" type="button">
+            <span><b>开始单人竞速</b><small>载入本地档案与赛道</small></span>
+            <i aria-hidden="true">→</i>
+          </button>
+        </div>
+      </article>
+
+      <article class="mode-card lan-card">
+        <div class="lan-glow" aria-hidden="true"></div>
+        <div class="card-top">
+          <span class="card-icon lan-icon" aria-hidden="true">
+            <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="5" fill="currentColor"/><path d="M32 37v8m0 0-13 8m13-8 13 8M18 19a20 20 0 0 1 28 0M25 26a9 9 0 0 1 14 0" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="19" cy="53" r="3.2" fill="currentColor"/><circle cx="45" cy="53" r="3.2" fill="currentColor"/></svg>
+          </span>
+          <div>
+            <span class="kicker">LAN PARTY // SAME WI-FI</span>
+            <h2>局域网联机</h2>
+          </div>
+          <span class="lan-live"><i></i>LOCAL</span>
+        </div>
+        <p class="card-desc">一位玩家当房主，其余玩家打开同一个 HexRush，同一局域网内会自动发现这台主机。最多 8 人候场、同步发车、一起冲线。</p>
+        <button id="btnHost" class="cta cta-host" type="button">
+          <span class="host-plus" aria-hidden="true">＋</span>
+          <span><b>创建局域网房间</b><small>我来当房主 · 本机自动启动联机服务</small></span>
+          <i aria-hidden="true">→</i>
+        </button>
+
+        <div class="lobby-head">
+          <span><i class="radar-dot"></i>发现的主机</span>
+          <small id="lobbyCount">正在搜索…</small>
+        </div>
+        <div id="hostList" class="host-list" aria-live="polite">
+          <div class="host-empty">
+            <span class="radar" aria-hidden="true"><i></i><b></b></span>
+            <div><b>正在搜索同一局域网里的主机…</b><small>让朋友先点上面的「创建局域网房间」，这里会自动出现。</small></div>
+          </div>
+        </div>
+        <div id="message" class="message" role="alert" hidden></div>
+      </article>
+    </section>
+
+    <footer class="footbar">
+      <span class="status"><i id="statusDot"></i><span id="statusText">本机服务就绪 · 正在搜索局域网主机…</span></span>
+      <span class="tips">无需公网 · 无需配置 IP · 同一 Wi-Fi / 热点即可 · 手机手柄仍可在单人模式扫码使用</span>
+    </footer>
+  </main>
+
+  <div id="overlay" class="overlay" hidden>
+    <div class="overlay-card" role="status" aria-live="assertive">
+      <div class="spinner" aria-hidden="true"><i></i><i></i><i></i></div>
+      <span class="overlay-kicker">HEXRUSH // RACE CONTROL</span>
+      <h3 id="overlayTitle">正在准备…</h3>
+      <p id="overlayText">请稍候</p>
+    </div>
+  </div>
+
+  <script src="hub.js"></script>
+</body>
+</html>

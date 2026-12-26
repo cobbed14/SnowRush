@@ -791,3 +791,9 @@ a { color: var(--cyan); }
 .arena-item-slot.is-ready { border-color: var(--item-color, #5ce8ff); box-shadow: 0 0 0 1px var(--item-color, #5ce8ff), 0 0 30px color-mix(in srgb, var(--item-color, #5ce8ff) 36%, transparent), 0 10px 28px rgba(0, 5, 14, .3); }
 .arena-item-slot.is-ready b { color: var(--item-color, #5ce8ff); text-shadow: 0 0 18px var(--item-color, #5ce8ff); }
 .arena-item-slot.is-ready span { color: #d8efff; }
+
+/* v0.4.0：桌面版内置局域网主机的联机大厅。队友用同一个 HexRush 安装包自动发现主机，不再展示浏览器扫码二维码。 */
+body.desktop-lan .qr-frame { display: none; }
+body.desktop-lan .qr-copy b { font-size: 17px; color: #e6fbff; }
+body.desktop-lan .qr-copy p { max-width: 620px; font-size: 12.5px; line-height: 1.75; color: #9dbfd4; }
+.qr-copy span span { display: inline; }

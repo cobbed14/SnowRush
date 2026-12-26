@@ -1,0 +1,67 @@
+appId: com.hexrush.game
+productName: HexRush
+copyright: Copyright © 2026 HexRush
+asar: true
+compression: maximum
+
+directories:
+  output: dist-installer
+  buildResources: build
+
+files:
+  - main.cjs
+  - preload.cjs
+  - settings-preload.cjs
+  - settings.html
+  - offline-store.cjs
+  - online-proxy.cjs
+  - pairing.cjs
+  - pair-hub.cjs
+  - pair-certs.cjs
+  - lan-host.cjs
+  - lan-discovery.cjs
+  - server.cjs
+  - hub.html
+  - hub.css
+  - hub.js
+  - app/game/**
+  - package.json
+  - "!tests/**"
+  - "!scripts/**"
+  - "!runtime/**"
+  - "!out/**"
+  - "!dist-installer/**"
+  - "!build/**"
+  - "!.gitignore"
+  - "!electron-builder.yml"
+
+# 内置 Java 后端与精简 JRE 必须放在 asar 之外，子进程才能直接执行/读取。
+extraResources:
+  - from: runtime
+    to: runtime
+    filter:
+      - "**/*"
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  executableName: HexRush
+  artifactName: HexRush-Setup-${version}-win32-x64.${ext}
+  requestedExecutionLevel: asInvoker
+
+nsis:
+  oneClick: true
+  perMachine: true
+  allowElevation: true
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: HexRush
+  uninstallDisplayName: HexRush 极速光轨
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+  artifactName: HexRush-Setup-${version}-win32-x64.${ext}

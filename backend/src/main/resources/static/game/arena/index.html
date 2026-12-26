@@ -181,11 +181,11 @@
             <button id="btnCopyCode" class="btn btn-ghost btn-small" type="button">复制</button>
           </div>
           <div class="qr-shell">
-            <div class="qr-frame"><canvas id="qrCanvas" width="280" height="280" aria-label="邀请其他电脑玩家加入比赛的二维码"></canvas><i class="qr-corner c1"></i><i class="qr-corner c2"></i><i class="qr-corner c3"></i><i class="qr-corner c4"></i></div>
-            <div class="qr-copy"><b>其他玩家用电脑浏览器扫码 / 打开链接</b><p>队友在自己的电脑上输入昵称即可入座，并在自己的电脑屏幕观看和驾驶自己的飞船。房间码只有 6 位，也可手动输入。</p><span><i></i>2–8 台电脑 · 同一局域网</span></div>
-          </div>
-          <div class="invite-link-row"><code id="inviteLink">--</code><button id="btnCopyLink" class="btn btn-ghost btn-small" type="button">复制邀请链接</button></div>
-          <p class="lobby-warning">其他电脑打不开？请确认两台电脑在同一 Wi-Fi / 热点、防火墙允许 TCP 8443/9443，并在访客电脑信任本地根证书 snowrush-local-ca.crt。手机不从这里加入：请各自在候场区绑定体感手柄。</p>
+<div class="qr-frame"><canvas id="qrCanvas" width="280" height="280" aria-label="邀请其他电脑玩家加入比赛的二维码"></canvas><i class="qr-corner c1"></i><i class="qr-corner c2"></i><i class="qr-corner c3"></i><i class="qr-corner c4"></i></div>
+<div class="qr-copy"><b id="inviteTitle">其他玩家用电脑浏览器扫码 / 打开链接</b><p id="inviteDesc">队友在自己的电脑上输入昵称即可入座，并在自己的电脑屏幕观看和驾驶自己的飞船。房间码只有 6 位，也可手动输入。</p><span><i></i><span id="inviteMeta">2–8 台电脑 · 同一局域网</span></span></div>
+</div>
+<div class="invite-link-row"><code id="inviteLink">--</code><button id="btnCopyLink" class="btn btn-ghost btn-small" type="button">复制邀请链接</button></div>
+<p class="lobby-warning" id="lobbyWarning">其他电脑打不开？请确认两台电脑在同一 Wi-Fi / 热点、防火墙允许 TCP 8443/9443，并在访客电脑信任本地根证书 snowrush-local-ca.crt。手机不从这里加入：请各自在候场区绑定体感手柄。</p>
         </section>
 
         <section class="panel roster-panel">

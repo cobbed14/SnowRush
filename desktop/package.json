@@ -1,22 +1,25 @@
 {
   "name": "hexrush-desktop",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "private": true,
-  "description": "HexRush 极速光轨 · 桌面版（Electron 壳 + 本地服务；离线单机与内置手机手柄、或连接 Java 后端的在线联机/排行榜）",
+  "description": "HexRush 极速光轨 · 桌面版（Electron + 内置 Java 运行时；统一主菜单、单人竞速、同一局域网自动发现联机与内置手机手柄）",
   "main": "main.cjs",
   "author": "HexRush",
   "license": "MIT",
   "scripts": {
+    "runtime": "node scripts/build-runtime.mjs",
     "sync-game": "node scripts/sync-game.mjs",
     "prestart": "node scripts/sync-game.mjs",
     "start": "electron .",
     "test": "node --test tests/*.test.mjs",
     "prepackage": "node scripts/sync-game.mjs",
-    "package": "node scripts/package.mjs"
+    "package": "node scripts/package.mjs",
+    "dist:win": "electron-builder --win nsis --x64 --config electron-builder.yml"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.1",
-    "electron": "^45.8.2"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "node-forge": "^1.4.5",

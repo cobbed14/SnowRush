@@ -1,6 +1,28 @@
-# HexRush 极速光轨 · v10.0.1 赛道道具大作战 + 削弱 AI 幽灵 + 45★ 赛道联赛（独立桌面版 Electron 壳 · 单机手机体感手柄 · 离线/在线双模式）
+# HexRush 极速光轨 · v10.0.1 玩法 + 桌面版 0.4.0「一个安装包、一个入口、局域网直接联机」
+
+## ⬇️ 立即下载（Windows x64）
+
+<a href="https://github.com/cobbed14/SnowRush/releases/download/v0.4.0-desktop-lan/HexRush-Setup-0.4.0-win32-x64.exe">
+  <img src="https://img.shields.io/badge/Download-HexRush_v0.4.0_Windows_x64-54e8ff?style=for-the-badge&logo=windows&logoColor=white" alt="下载 HexRush 桌面版 v0.4.0 安装包" />
+</a>
+
+**一键安装包（推荐）**：[HexRush-Setup-0.4.0-win32-x64.exe](https://github.com/cobbed14/SnowRush/releases/download/v0.4.0-desktop-lan/HexRush-Setup-0.4.0-win32-x64.exe) · 233 MB · 内置 Java 运行时与联机后端，玩家无需安装其它软件。[查看 Release 说明](https://github.com/cobbed14/SnowRush/releases/tag/v0.4.0-desktop-lan) · [校验值 SHA-256](https://github.com/cobbed14/SnowRush/releases/download/v0.4.0-desktop-lan/HexRush-Setup-0.4.0-win32-x64.exe.sha256)：`fd6f7f84d72ec22235c256eb7fc5b4a788f7e4df60ec637dc5c330d8f8c6bf60`
+
+> Windows 10/11 x64 · 首次安装需允许一次管理员授权（用于写入防火墙联机规则）。安装包暂未代码签名，若 SmartScreen 提示未知发布者，请点「更多信息 → 仍要运行」。安装后把同一个安装包发给朋友；同一 Wi-Fi / 路由器下，一人点「创建局域网房间」，其他人打开 HexRush 即可在主菜单自动发现并加入。
 
 基于开源 [HexGL](https://github.com/BKcore/HexGL) 的局域网多人竞技竞速游戏。v7.1 保留单机竞速、账号与排行榜，同时把联机模式升级为 **电脑显示并驾驶、手机只做本机玩家的陀螺仪手柄**；v7.2 新增四艘来自素材包的飞船与五选一选船界面；v7.3 将选船图全部改为高科技未来感渲染、以 `spaceship_3.zip` 新模型替换第四艘 Fighter，并把三个检查点全部改到飞跃近道（shortcut）出口之后；v7.4 重设计第五艘飞船为双环推进宽翼战舰，单机 HUD 加入实时战术地图与 3 艘纯视觉幽灵对手，整体美术由像素风切换为深青蓝全息深空风；v7.5 新增 `desktop/` 独立离线桌面版：Electron 壳内置本地静态服务与离线单机 API，双击 `HexRush.exe` 即可脱离浏览器与后端，在 1280×720 窗口里以与参考截图同一套 WebGL 渲染栈游玩单机；v7.6 为其加入**在线模式**：桌面端通过本地反向代理与 WebSocket 中继连接现有 Java 后端（后端与数据库零改动、无迁移），支持线上排行榜、联机大厅建房/加入、同步发车与单机手机体感配对；默认仍为离线模式（离线单机手机手柄由 v8.4 内置配对服务提供）。
+
+## 桌面版 0.4.0（v10.1 体验升级）：双击即玩 · 同一 Wi-Fi 就能联机
+
+**不再需要先启动 Java 后端/浏览器/配置服务器。** Windows 一键安装包 `desktop/dist-installer/HexRush-Setup-0.4.0-win32-x64.exe` 内置精简 JRE 与联机后端；安装后双击唯一入口 `HexRush` 进入统一主菜单：
+
+- **单人竞速**：离线档案、五条赛道、三赛制、排行榜/成就/商店与单机手机体感手柄（原功能保留，旧版 `%APPDATA%\hexrush-desktop` 存档不丢）。
+- **创建局域网房间**：本机自动成为房主并启动内嵌 Java 后端（HTTPS REST + WSS 网关，约 5 秒），直接进入联机大厅。
+- **自动发现并加入**：同一 Wi-Fi/交换机的其他玩家打开同一个 HexRush → 主菜单「发现的主机」会自动列出房主（有房间时直接显示 6 位房间码）→ 点击即用严格证书校验连接，自动预填房号，输入昵称入座。2–8 人准备后同步发车。
+- 网络：UDP 47821 每秒广播发现；房主证书由内置本地 CA 签发并导出 PKCS#12，玩家从只读引导口下载公开 CA 后核对 Beacon 的 SHA-256 指纹；不依赖公网、DNS、路由器配置或 Hosts。安装器自动添加所需 Windows 防火墙规则（TCP `18443-18463,19443-19463,18088-18108` + UDP `47821`）。
+- 代码入口：`desktop/hub.html|css|js`、`desktop/lan-host.cjs`、`desktop/lan-discovery.cjs`、`desktop/pair-certs.cjs`（新增 `createPkcs12`）、`desktop/main.cjs`、`desktop/preload.cjs`、`desktop/online-proxy.cjs`（`caPem` 信任锚）、`client/src/ui/ui.js` 与 `client/public/arena/*`；运行时由 `npm run runtime` 生成到 `desktop/runtime`。
+- 构建：`cd desktop && npm run runtime` → `npm test` → `npm run dist:win`（安装器）/ `npm run package`（免安装目录）。当前安装包未做代码签名，外网下载可能触发 SmartScreen 提示。
+- 详细设计、安全边界、截图与完整验证记录见 [docs/v10.1-desktop-one-installer-lan.md](docs/v10.1-desktop-one-installer-lan.md)。原网页版/自建公网服务器模式仍保留。
 
 ## v10.0.0 改动：道具系统（单机 + 联机）· AI 对手削弱 · 手机手柄「道具」键
 

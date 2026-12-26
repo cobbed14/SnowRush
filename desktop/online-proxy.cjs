@@ -11,6 +11,7 @@
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
+const net = require('node:net');
 const crypto = require('node:crypto');
 const { WebSocketServer, WebSocket } = require('ws');
 
@@ -78,6 +79,19 @@ function loadCaFile(caFile) {
   } catch (e) {
     return { ca: undefined, error: `无法读取 CA 证书（${caFile}）：${e.code || e.message}` };
   }
+}
+
+/**
+ * 信任根来源：普通在线模式读 caFile；局域网桌面玩家把发现阶段核对过指纹的根证书 PEM 直接传入。
+ * 两种来源最终都作为 Node TLS 的 ca，仍保持 rejectUnauthorized:true。
+ */
+function loadCaSource(caFile, caPem) {
+  const pem = typeof caPem === 'string' ? caPem.trim() : '';
+  if (pem) {
+    if (!/-----BEGIN CERTIFICATE-----/.test(pem)) return { ca: undefined, error: '局域网根证书 PEM 无效' };
+    return { ca: Buffer.from(pem, 'utf8'), error: null };
+  }
+  return loadCaFile(caFile);
 }
 
 function isProxiedApiPath(pathname) {
@@ -184,7 +198,7 @@ function safeReason(reason) {
 function createOnlineProxy(options = {}) {
   const config = normalizeOnlineConfig(options);
   const appVersion = String(options.appVersion || '0.2.0');
-  const caState = loadCaFile(config.caFile);
+  const caState = loadCaSource(config.caFile, options.caPem);
   const requestTimeoutMs = Number(options.requestTimeoutMs) > 0 ? Number(options.requestTimeoutMs) : 10000;
   const probeTimeoutMs = Number(options.probeTimeoutMs) > 0 ? Number(options.probeTimeoutMs) : 5000;
   const logger = options.logger || console;
@@ -229,7 +243,8 @@ function createOnlineProxy(options = {}) {
         path: target.pathname + target.search,
         headers: { Host: config.base.host, ...headers },
         agent: isHttps ? httpsAgent : httpAgent,
-        servername: isHttps ? hostname : undefined,
+        // RFC 6066 不允许在 SNI 里放 IP 字面量；证书仍会通过 ca + IP SAN 校验主机身份。
+        servername: isHttps && !net.isIP(hostname) ? hostname : undefined,
       }, (upstreamRes) => {
         const chunks = [];
         let size = 0;
