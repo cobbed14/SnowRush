@@ -10,7 +10,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const VERSION = '3.0.3';
+  const VERSION = '3.0.4';
   const PROTOCOL_VERSION = 3;
 
   /** 时间约定（毫秒）。与 docs/controller-protocol.md 保持一致。 */

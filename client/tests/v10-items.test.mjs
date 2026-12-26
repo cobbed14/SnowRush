@@ -134,6 +134,13 @@ test('v10 单机与联机客户端都有道具 HUD、F 键与手机手柄事件�
   const controller = read('controller/js/app.js');
   assert.match(controller, /Core\.buildUseItemEvent\(\)/);
   assert.match(controller, /btnItem/);
+  const controllerHtml = read('controller/index.html');
+  assert.match(controllerHtml, /class="bigbtn item" id="btnItem"/, 'v3.0.4 道具键应是右侧大圆形按钮');
+  assert.doesNotMatch(controllerHtml, /class="tbtn item" id="btnItem"/, '道具键不再位于顶栏');
+  const controllerCss = read('controller/css/controller.css');
+  assert.match(controllerCss, /\/\* v3\.0\.4 道具按钮[\s\S]*?\.bigbtn\.item \{[\s\S]*?right: calc\(var\(--sar\) \+ 18px\);[\s\S]*?bottom: calc\(var\(--sab\) \+ 14px \+ var\(--btn\) \+ 12px\);/);
+  assert.match(controllerCss, /\.bigbtn\.item[\s\S]*?radial-gradient\(circle at 35% 28%, #fff9dc/);
+  assert.match(controllerCss, /\.race-readout \{[\s\S]*?left: calc\(var\(--sal\) \+ 18px\);[\s\S]*?right: auto;/);
   assert.match(read('controller/js/core.js'), /event: 'use-item'/);
   const hub = read('desktop/pair-hub.cjs');
   assert.match(hub, /CONTROLLER_EVENTS = new Set\(\['restart', 'toggle-pause', 'pause', 'use-item'\]\)/);

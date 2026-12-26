@@ -1,6 +1,6 @@
 {
   "name": "hexrush-desktop",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "HexRush 极速光轨 · 桌面版（Electron 壳 + 本地服务；离线单机与内置手机手柄、或连接 Java 后端的在线联机/排行榜）",
   "main": "main.cjs",

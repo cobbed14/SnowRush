@@ -464,7 +464,7 @@ test('createLatencyEstimator：EMA、极值与质量分级', () => {
 });
 
 test('常量与协议版本', () => {
-  assert.equal(Core.VERSION, '3.0.3');
+  assert.equal(Core.VERSION, '3.0.4');
   assert.equal(Core.PROTOCOL_VERSION, 3);
   assert.equal(Core.TIMING.inputHz, 30);
   assert.equal(Core.TIMING.heartbeatMs, 5000);

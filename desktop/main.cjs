@@ -21,7 +21,7 @@ const { startPairing, DEFAULT_PAIR_HTTPS_PORT, DEFAULT_PAIR_SETUP_PORT } = requi
 const { createOnlineProxy, normalizeOnlineConfig } = require('./online-proxy.cjs');
 
 const APP_NAME = 'HexRush';
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 const DEFAULT_QUALITY = 2;
 // 固定本地端口：localStorage / IndexedDB 按 origin（含端口）隔离，端口每次随机会导致登录态与选船丢失。
 const DEFAULT_PORT = 17861;

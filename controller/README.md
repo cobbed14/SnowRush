@@ -56,14 +56,14 @@ npm test               # core + ws/重连 + 真实 TCP/RFC6455 mock 网关，共
 
 输入默认值：`steer/airbrake ∈ [-1,1]`（左负右正），`throttle/brake/drift ∈ [0,1]`。体感通过重力向量在屏幕上的投影相对校准中立位计算，带低通、死区、线性量程和屏幕旋转补偿。按钮可多点同时按住；`composeInput` 将推进 / 刹车 / 漂移按钮强制为 1，不会改变当前的倾斜转向量。按钮点击本身不再占用触觉振动，振动只用于 PC 真实碰撞。
 
-## 协议 v3（`window.ControllerCore`，`VERSION 3.0.3`）
+## 协议 v3（`window.ControllerCore`，`VERSION 3.0.4`）
 
 ```json
 {"type":"input","seq":12,"steer":-0.35,"throttle":0.8,"brake":0,"airbrake":0,"drift":1}
 ```
 
 - 输入仅上述 7 字段；旧的 `tuck/jump/pause` 不再构造，也不会被 mock 网关归一化保留。网关与 mock 都会把 `drift` 钳制到 `0..1`；旧手柄缺省该字段时按 0 处理。
-- 暂停 / 恢复：`{"type":"event","event":"toggle-pause"}`；重开：`{"type":"event","event":"restart"}`；v3.0.3 道具键：`{"type":"event","event":"use-item"}`（顶栏「道具」/键盘 F，离线配对与 Arena 网关白名单均已放行）。
+- 暂停 / 恢复：`{"type":"event","event":"toggle-pause"}`；重开：`{"type":"event","event":"restart"}`；v3.0.4 道具键：`{"type":"event","event":"use-item"}`（右侧推进按钮正上方圆形「道具」/键盘 F，离线配对与 Arena 网关白名单均已放行）。
 - 下行遥测：PC 玩家发送 `race_state`，网关仅转发给配对的手柄（白名单见 [协议文档](../docs/controller-protocol.md)）。手机 `onServerMessage` 直接处理该消息，不经 `input` 通道。
 - 撞击振动：`race_state.impact === true` 时，`createHapticGate` 对同一 `impactId` 去重并做 180ms 最小间隔；轻擦 / 重撞根据 `intensity` 生成不同双脉冲，例如重撞 `[81,36,117]`、“已触发”计数更新，同时全屏边缘闪红。Android Chrome / Edge 的 `navigator.vibrate` 可用；不支持的浏览器（如 iOS Safari）仍显示闪红与遥测，但无法物理振动。
 - 心跳：`{"type":"ping","t":毫秒}` / `pong`，5s 周期，20s 无消息判离线；重连退避 1/2/4/5s，配对失败（码过期/错误）不自动重连而提示重试。

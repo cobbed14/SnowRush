@@ -2,6 +2,12 @@
 
 All notable changes to HexRush are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses Conventional Commits.
 
+## [10.0.1] - 2026-12-26
+
+### Changed
+- **Phone controller v3.0.4**: moved the item button out of the top bar to the right side directly above the throttle/accelerate button. It now uses the same circular `.bigbtn` style and diameter (`--btn`) as the accelerator so it is easy to hit while tilting the phone; the right-side telemetry panel moved symmetrically to the top-left to keep the layout clear.
+- Desktop package bumped to **0.3.1**, product version **v10.0.1**; controller cache keys bumped to `v=3.0.4`. No gameplay or network protocol changes beyond UI placement.
+
 ## [10.0.0] - 2026-12-26
 
 ### Added
